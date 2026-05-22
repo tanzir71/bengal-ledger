@@ -19,7 +19,7 @@ class DatabaseHelper {
     String path = join(await getDatabasesPath(), 'bengal_ledger.db');
     return await openDatabase(
       path,
-      version: 3,
+      version: 4,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -31,6 +31,9 @@ class DatabaseHelper {
     }
     if (oldVersion < 3) {
       await db.execute('CREATE TABLE IF NOT EXISTS custom_senders (id INTEGER PRIMARY KEY AUTOINCREMENT, sender_name TEXT UNIQUE)');
+    }
+    if (oldVersion < 4) {
+      await db.execute('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)');
     }
   }
 
@@ -59,6 +62,34 @@ class DatabaseHelper {
         sender_name TEXT UNIQUE
       )
     ''');
+    await db.execute('''
+      CREATE TABLE settings(
+        key TEXT PRIMARY KEY,
+        value TEXT
+      )
+    ''');
+  }
+
+  Future<void> saveSetting(String key, String value) async {
+    final db = await database;
+    await db.insert(
+      'settings',
+      {'key': key, 'value': value},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<String?> getSetting(String key) async {
+    final db = await database;
+    final List<Map<String, dynamic>> maps = await db.query(
+      'settings',
+      where: 'key = ?',
+      whereArgs: [key],
+    );
+    if (maps.isNotEmpty) {
+      return maps.first['value'] as String;
+    }
+    return null;
   }
 
   Future<int> insertTransaction(AppTransaction transaction) async {

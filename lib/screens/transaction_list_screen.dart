@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../database_helper.dart';
+import '../models/country_currency.dart';
 import '../theme.dart';
 import 'monthly_transactions_screen.dart';
 import 'deleted_transactions_screen.dart';
@@ -15,6 +16,7 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
   final DatabaseHelper _dbHelper = DatabaseHelper();
   List<Map<String, dynamic>> monthlySummaries = [];
   bool isLoading = true;
+  CountryCurrency _selectedCurrency = CountryCurrency.supportedCountries[0];
 
   @override
   void initState() {
@@ -23,6 +25,9 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
   }
 
   Future<void> _loadSummaries() async {
+    final countrySetting = await _dbHelper.getSetting('selected_country') ?? 'Bangladesh (BDT)';
+    _selectedCurrency = CountryCurrency.fromDisplayName(countrySetting);
+    
     final summaries = await _dbHelper.getMonthlySummary();
     setState(() {
       monthlySummaries = summaries;
@@ -67,7 +72,7 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
         : monthlySummaries.isEmpty 
           ? const Center(child: Text('No transactions found.'))
           : ListView.builder(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.only(left: 16, right: 16, top: 16, bottom: 40),
               itemCount: monthlySummaries.length,
               itemBuilder: (context, index) {
                 final summary = monthlySummaries[index];
@@ -106,7 +111,7 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
                                 children: [
                                   const Text('Income', style: TextStyle(color: Colors.grey, fontSize: 12)),
                                   Text(
-                                    '+৳${income.toStringAsFixed(2)}',
+                                    '+${_selectedCurrency.symbol}${income.toStringAsFixed(2)}',
                                     style: const TextStyle(color: AppTheme.primary, fontWeight: FontWeight.bold),
                                   ),
                                 ],
@@ -116,7 +121,7 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
                                 children: [
                                   const Text('Expense', style: TextStyle(color: Colors.grey, fontSize: 12)),
                                   Text(
-                                    '-৳${expense.toStringAsFixed(2)}',
+                                    '-${_selectedCurrency.symbol}${expense.toStringAsFixed(2)}',
                                     style: const TextStyle(color: AppTheme.onSurface, fontWeight: FontWeight.bold),
                                   ),
                                 ],

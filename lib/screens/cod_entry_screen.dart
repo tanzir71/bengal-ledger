@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../database_helper.dart';
 import '../models/transaction.dart';
-import '../theme.dart';
+import '../models/country_currency.dart';
 
 class CodEntryScreen extends StatefulWidget {
   final AppTransaction? transaction;
@@ -21,10 +21,12 @@ class _CodEntryScreenState extends State<CodEntryScreen> {
   
   String _type = 'Expense';
   DateTime _selectedDate = DateTime.now();
+  CountryCurrency _selectedCurrency = CountryCurrency.supportedCountries[0];
 
   @override
   void initState() {
     super.initState();
+    _loadSettings();
     if (widget.transaction != null) {
       _type = widget.transaction!.type;
       _amountController.text = widget.transaction!.amount.toString();
@@ -33,6 +35,16 @@ class _CodEntryScreenState extends State<CodEntryScreen> {
       try {
         _selectedDate = DateFormat('yyyy-MM-dd').parse(widget.transaction!.date);
       } catch (_) {}
+    }
+  }
+
+  Future<void> _loadSettings() async {
+    final dbHelper = DatabaseHelper();
+    final countrySetting = await dbHelper.getSetting('selected_country') ?? 'Bangladesh (BDT)';
+    if (mounted) {
+      setState(() {
+        _selectedCurrency = CountryCurrency.fromDisplayName(countrySetting);
+      });
     }
   }
 
@@ -46,8 +58,8 @@ class _CodEntryScreenState extends State<CodEntryScreen> {
       date: widget.transaction?.date ?? DateFormat('yyyy-MM-dd').format(_selectedDate),
       time: widget.transaction?.time ?? DateFormat('HH:mm:ss').format(_selectedDate),
       amount: double.parse(_amountController.text),
-      currency: widget.transaction?.currency ?? 'BDT',
-      country: widget.transaction?.country ?? 'Bangladesh',
+      currency: widget.transaction?.currency ?? _selectedCurrency.code,
+      country: widget.transaction?.country ?? _selectedCurrency.name,
       type: _type,
       source: widget.transaction?.source ?? 'manual_cod',
       vendorOrWebsite: _vendorController.text.isNotEmpty ? _vendorController.text : null,
@@ -86,7 +98,7 @@ class _CodEntryScreenState extends State<CodEntryScreen> {
               const SizedBox(height: 16),
               TextFormField(
                 controller: _amountController,
-                decoration: const InputDecoration(labelText: 'Amount', prefixText: '৳ '),
+                decoration: InputDecoration(labelText: 'Amount', prefixText: '${_selectedCurrency.symbol} '),
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 validator: (val) => (val == null || val.isEmpty || double.tryParse(val) == null) ? 'Enter valid amount' : null,
               ),

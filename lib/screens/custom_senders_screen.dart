@@ -102,6 +102,7 @@ class _CustomSendersScreenState extends State<CustomSendersScreen> {
                   child: inboxSenders.isEmpty
                     ? const Center(child: Text('No other senders found in inbox.'))
                     : ListView.builder(
+                        padding: const EdgeInsets.only(bottom: 40),
                         itemCount: inboxSenders.length,
                         itemBuilder: (context, index) {
                           final sender = inboxSenders[index];

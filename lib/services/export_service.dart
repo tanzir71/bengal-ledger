@@ -7,9 +7,9 @@ import '../database_helper.dart';
 class ExportService {
   final DatabaseHelper _dbHelper = DatabaseHelper();
 
-  Future<String?> exportToCsv() async {
+  Future<String?> exportToCsv({String? startDate, String? endDate}) async {
     try {
-      List<AppTransaction> transactions = await _dbHelper.getTransactions();
+      List<AppTransaction> transactions = await _dbHelper.getTransactions(startDate: startDate, endDate: endDate);
       
       List<List<dynamic>> rows = [];
       // Header

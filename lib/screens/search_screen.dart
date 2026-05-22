@@ -124,7 +124,7 @@ class _SearchScreenState extends State<SearchScreen> {
               : _searchResults.isEmpty
                   ? const Center(child: Text('Type to start searching...'))
                   : ListView.builder(
-                      padding: const EdgeInsets.all(16),
+                      padding: const EdgeInsets.only(left: 16, right: 16, top: 16, bottom: 40),
                       itemCount: _searchResults.length,
                       itemBuilder: (context, index) {
                         return TransactionCard(

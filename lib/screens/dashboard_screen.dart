@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../database_helper.dart';
 import '../models/transaction.dart';
+import '../models/country_currency.dart';
 import '../widgets/transaction_card.dart';
 import '../theme.dart';
 import '../services/sms_service.dart';
@@ -23,6 +24,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   List<AppTransaction> recentTransactions = [];
   bool isLoading = false;
   String _selectedPeriod = 'Current Month';
+  CountryCurrency _selectedCurrency = CountryCurrency.supportedCountries[0];
 
   @override
   void initState() {
@@ -64,6 +66,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Future<void> _loadData() async {
     setState(() => isLoading = true);
     
+    final countrySetting = await _dbHelper.getSetting('selected_country') ?? 'Bangladesh (BDT)';
+    _selectedCurrency = CountryCurrency.fromDisplayName(countrySetting);
+
     final dates = _getPeriodDates();
     final startDate = dates[0];
     final endDate = dates[1];
@@ -79,7 +84,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Future<void> _scanSms() async {
     setState(() => isLoading = true);
-    int newRecords = await _smsService.scanAndSaveSms('Bangladesh', 'BDT'); // Default for now, could be from settings
+    int newRecords = await _smsService.scanAndSaveSms(_selectedCurrency.name, _selectedCurrency.code);
     await _loadData();
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -162,7 +167,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         : RefreshIndicator(
             onRefresh: _loadData,
             child: ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.only(left: 16, right: 16, top: 16, bottom: 120),
               children: [
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -206,7 +211,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     TextButton(
                       onPressed: () => Navigator.pushNamed(context, '/transactions').then((_) => _loadData()),
                       child: const Text('See All'),
-                    )
+                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -215,11 +220,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     padding: EdgeInsets.all(32.0),
                     child: Text('No transactions yet.'),
                   ))
-                else
+                else ...[
                   ...recentTransactions.map((t) => TransactionCard(
                     transaction: t,
                     onTap: () => _showActionOptions(context, t),
                   )),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.center,
+                    child: TextButton.icon(
+                      onPressed: () => Navigator.pushNamed(context, '/transactions').then((_) => _loadData()),
+                      icon: const Icon(Icons.arrow_forward, size: 16),
+                      label: const Text('See All Transactions'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppTheme.primary,
+                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -246,7 +265,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _buildBalanceCard(double balance) {
     return Container(
-      padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
         color: AppTheme.primary,
         borderRadius: BorderRadius.circular(16),
@@ -258,47 +276,78 @@ class _DashboardScreenState extends State<DashboardScreen> {
           )
         ]
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Current Balance', style: TextStyle(color: Colors.white.withOpacity(0.8), fontSize: 14)),
-          const SizedBox(height: 8),
-          Text(
-            '৳ ${balance.toStringAsFixed(2)}', 
-            style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => Navigator.pushNamed(context, '/transactions').then((_) => _loadData()),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Current Balance', style: TextStyle(color: Colors.white.withOpacity(0.8), fontSize: 14)),
+                    Icon(Icons.arrow_forward_ios, color: Colors.white.withOpacity(0.6), size: 14),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '${_selectedCurrency.symbol} ${balance.toStringAsFixed(2)}', 
+                  style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.bold, fontFamily: 'Inter'),
+                ),
+              ],
+            ),
           ),
-        ],
+        ),
       ),
     );
   }
 
   Widget _buildSummaryCard(String title, double amount, bool isIncome) {
     return Container(
-      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppTheme.background,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppTheme.border),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(isIncome ? Icons.arrow_downward : Icons.arrow_upward, 
-                   color: isIncome ? AppTheme.primary : AppTheme.neutral, size: 16),
-              const SizedBox(width: 4),
-              Text(title, style: Theme.of(context).textTheme.labelMedium),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '৳ ${amount.toStringAsFixed(2)}',
-            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-              color: isIncome ? AppTheme.primary : AppTheme.onSurface,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => Navigator.pushNamed(context, '/transactions').then((_) => _loadData()),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(isIncome ? Icons.arrow_downward : Icons.arrow_upward, 
+                             color: isIncome ? AppTheme.primary : AppTheme.neutral, size: 16),
+                        const SizedBox(width: 4),
+                        Text(title, style: Theme.of(context).textTheme.labelMedium),
+                      ],
+                    ),
+                    Icon(Icons.arrow_forward_ios, color: AppTheme.neutral.withOpacity(0.4), size: 10),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '${_selectedCurrency.symbol} ${amount.toStringAsFixed(2)}',
+                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                    color: isIncome ? AppTheme.primary : AppTheme.onSurface,
+                  ),
+                )
+              ],
             ),
-          )
-        ],
+          ),
+        ),
       ),
     );
   }
