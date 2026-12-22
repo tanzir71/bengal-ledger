@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bengal Ledger — Offline SMS ledger for Android</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="wrap bar-inner">
+      <a class="brand" href="index.html">
+        <span class="mark" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span>Bengal Ledger</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#checks">How it checks</a>
+        <a href="#reports">Reports</a>
+        <a href="#privacy">Privacy</a>
+        <a href="#install">Install</a>
+      </nav>
+      <div class="bar-actions">
+        <a class="btn btn-quiet" href="bn.html">বাংলা</a>
+        
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section>
+      <div class="wrap hero-grid">
+        <div>
+          <h1>Your payment SMS, reconciled into one ledger.</h1>
+          <p class="lead">A ledger built from the payment SMS already on your phone. It reads bank and mobile wallet alerts, checks every printed balance, and never asks for internet access.</p>
+          <div class="hero-actions"><div class="release-note">The first public build is not out yet.</div><a class="btn btn-quiet" href="https://github.com/tanzir71/bengal-ledger">Public on GitHub</a></div>
+          <ul class="facts">
+            <li><span>Internet permission</span><strong>None</strong></li>
+            <li><span>Android version</span><strong>Android 7 or newer</strong></li>
+            <li><span>Languages</span><strong>English and Bangla</strong></li>
+            <li><span>Export</span><strong>PDF or spreadsheet (CSV)</strong></li>
+            <li><span>Version</span><strong>2.0.0</strong></li>
+          </ul>
+        </div>
+        <div class="hero-phones">
+          <img class="phone-frame" src="img/home.webp" width="412" height="892" alt="Bengal Ledger Home screen showing total balance, accounts and monthly summary in light theme">
+          <img class="phone-frame" src="img/cash-flow-dark.webp" width="412" height="892" alt="Bengal Ledger Cash flow report in dark theme showing bridge chart and reconciled statement">
+        </div>
+      </div>
+    </section>
+
+    <section id="checks">
+      <div class="wrap">
+        <h2>A printed balance is the truth.</h2>
+        <p class="lead">Instead of guessing totals from income minus spending, Bengal Ledger checks every printed balance against the messages before it and flags what does not add up.</p>
+        <div class="table-wrap">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th>Message (bKash)</th>
+                <th class="num">Should leave</th>
+                <th class="num">bKash printed</th>
+                <th class="num">Check</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="kw">Deposit</span> from iBanking <span class="kw">Tk 6,000.00</span> · Balance <span class="kw">Tk 8,950.00</span></td>
+                <td class="num">8,950.00</td>
+                <td class="num">8,950.00</td>
+                <td class="num in-text">Matches</td>
+              </tr>
+              <tr>
+                <td><span class="kw">Bill paid</span> Link3 <span class="kw">Tk 1,050.00</span> · Balance <span class="kw">Tk 7,900.00</span></td>
+                <td class="num">7,900.00</td>
+                <td class="num">7,900.00</td>
+                <td class="num in-text">Matches</td>
+              </tr>
+              <tr>
+                <td><span class="kw">Payment</span> SHWAPNO <span class="kw">Tk 2,717.70</span> · Balance <span class="kw">Tk 5,182.30</span></td>
+                <td class="num">5,182.30</td>
+                <td class="num">5,182.30</td>
+                <td class="num in-text">Matches</td>
+              </tr>
+              <tr class="gap-row">
+                <td><span class="kw">Payment</span> PATHAO <span class="kw">Tk 460.00</span> · Balance <span class="kw">Tk 4,402.30</span></td>
+                <td class="num">5,182.30</td>
+                <td class="num alert-text">4,862.30 before payment</td>
+                <td class="num alert-text">&minus;320.00 gap</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="muted" style="margin-top:16px;">When a gap opens, the app asks whether you spent it, moved it, have the missing SMS to paste, or want to leave it marked as not explained.</p>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <h2>Moving your own money is not spending.</h2>
+        <p class="lead">In our sample December month, debit SMS totalled ৳ 62,196.00 — but less than half was actual spending.</p>
+        <div class="bar-card">
+          <div class="subtle">Total debit alerts in December: ৳ 62,196.00</div>
+          <div class="stacked-bar" role="img" aria-label="Debit alerts split into Spent 30,696, Moved 24,000, Saved 5,000, Lent 2,500">
+            <div class="seg-spent" style="width:49.35%"></div>
+            <div class="seg-moved" style="width:38.59%"></div>
+            <div class="seg-saved" style="width:8.04%"></div>
+            <div class="seg-lent" style="width:4.02%"></div>
+          </div>
+          <div class="bar-legend">
+            <div class="legend-item">
+              <div class="subtle"><span class="legend-dot seg-spent"></span>Spent</div>
+              <strong>৳ 30,696.00</strong>
+            </div>
+            <div class="legend-item">
+              <div class="subtle"><span class="legend-dot seg-moved"></span>Moved between own accounts</div>
+              <strong>৳ 24,000.00</strong>
+            </div>
+            <div class="legend-item">
+              <div class="subtle"><span class="legend-dot seg-saved"></span>Saved (DPS)</div>
+              <strong>৳ 5,000.00</strong>
+            </div>
+            <div class="legend-item">
+              <div class="subtle"><span class="legend-dot seg-lent"></span>Lent</div>
+              <strong>৳ 2,500.00</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="reports">
+      <div class="wrap">
+        <h2>Reports that close to the paisa.</h2>
+        <div class="reports-grid">
+          <div class="report-card">
+            <h3>Cash flow</h3>
+            <p class="muted">Opening balance, inflows, spending, savings, unexplained gaps, and closing balance — both columns close.</p>
+            <img class="phone-frame" src="img/cash-flow.webp" width="412" height="892" alt="Cash flow statement screen showing opening balance, bridge chart, and closing balance">
+          </div>
+          <div class="report-card">
+            <h3>Spending</h3>
+            <p class="muted">Compare daily cumulative spending against the same days last month across Fixed, Everyday, and Other.</p>
+            <img class="phone-frame" src="img/spending.webp" width="412" height="892" alt="Spending report screen showing cumulative line comparison and three category groups">
+          </div>
+          <div class="report-card">
+            <h3>Trend</h3>
+            <p class="muted">See monthly income beside spending over six months and your average left over from complete months.</p>
+            <img class="phone-frame" src="img/trend.webp" width="412" height="892" alt="Trend report screen showing six-month paired bars and monthly table">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <h2>Also inside</h2>
+        <div class="two-col">
+          <div class="ruled-item"><h3>Review queue</h3><p class="muted">Ambiguous messages wait for one tap instead of guessing wrong, with rules you can inspect or delete.</p></div>
+          <div class="ruled-item"><h3>People and dues</h3><p class="muted">Track loans given, repayments, and shop tabs separately from everyday spending.</p></div>
+          <div class="ruled-item"><h3>Coming up</h3><p class="muted">Detects repeating bills, savings, and expected parcels to estimate what stays after the next 30 days.</p></div>
+          <div class="ruled-item"><h3>Plain-phrase search</h3><p class="muted">Search like "pathao over 300", "in november", "cash", or "moved" with totals and monthly bars.</p></div>
+          <div class="ruled-item"><h3>PDF or spreadsheet</h3><p class="muted">Export A4 Bangla-shaped PDFs via Android native rendering or formula-safe UTF-8 CSV files.</p></div>
+          <div class="ruled-item"><h3>Encrypted backup</h3><p class="muted">Argon2id + AES-256-GCM .bledger files on your phone with atomic restore.</p></div>
+          <div class="ruled-item"><h3>App lock and privacy</h3><p class="muted">Biometric or device PIN lock plus FLAG_SECURE when locked or hiding amounts.</p></div>
+          <div class="ruled-item"><h3>Full Bangla and dark mode</h3><p class="muted">Every label, digit, date, and number grouping switches cleanly with bundled fonts.</p></div>
+          
+        </div>
+      </div>
+    </section>
+
+    <section id="privacy" class="privacy-band">
+      <div class="wrap">
+        <h2>Nothing leaves your phone.</h2>
+        <p class="lead">The release APK does not declare the Android internet permission. Even if a bug tried to send data, Android would block it.</p>
+        <div class="two-col">
+          <div class="ruled-item">
+            <h3>What happens to each SMS</h3>
+            <p class="muted">Payment messages are stored in your local SQLite database. Verification codes (OTPs), promotional offers, and personal messages are skipped in memory and never saved.</p>
+          </div>
+          <div class="ruled-item">
+            <h3>Check it yourself</h3>
+            <p class="muted">Open Android Settings &rarr; Apps &rarr; Bengal Ledger &rarr; Permissions (wording differs by phone maker). You will see SMS and no network permission.</p>
+            <ul class="muted" style="padding-left:18px; margin-top:8px;">
+              <li>Android cloud backup and device transfer are disabled in the manifest.</li>
+              
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <h2>Messages it reads</h2>
+        <p class="muted">Built-in layouts tested against sample messages, plus a general fallback reader.</p>
+        
+            <div class="senders-list">
+              <span class="sender-pill">bKash</span><span class="sender-pill">Nagad</span><span class="sender-pill">Pathao Pay</span><span class="sender-pill">DBBL</span><span class="sender-pill">BRAC Bank</span><span class="sender-pill">City Bank</span><span class="sender-pill">Islami Bank</span><span class="sender-pill">EBL</span>
+            </div>
+            
+      </div>
+    </section>
+
+    <section id="install">
+      <div class="wrap">
+        <h2>Install</h2>
+        <div class="steps-grid">
+          <div class="step-card">
+            <h3>1. Get the app</h3>
+            <p class="muted">Download the signed Android APK once published (Android 7 / API 24 or newer).</p>
+          </div>
+          <div class="step-card">
+            <h3>2. Allow SMS access</h3>
+            <p class="muted">On Android 13+, sideloaded apps need "Allow restricted settings" in App Info before turning on SMS.</p>
+          </div>
+          <div class="step-card">
+            <h3>3. Keep your history</h3>
+            <p class="muted">Version 1 ledgers move across automatically in one backup-first transaction when signed with the same key.</p>
+          </div>
+        </div>
+        
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-row">
+      <div><strong>Bengal Ledger</strong> · <a href="https://tanziro.com">tanziro.com</a> · <a href="https://github.com/tanzir71/bengal-ledger">Code on GitHub</a></div>
+      <div>All names, balances and sample messages shown on this page are made up.</div>
+    </div>
+  </footer>
+</body>
+</html>
