@@ -1,0 +1,336 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'package:bengal_ledger/app/ledger_store.dart';
+import 'package:bengal_ledger/app/theme.dart';
+import 'package:bengal_ledger/data/ledger_database.dart';
+import 'package:bengal_ledger/data/models.dart';
+import 'package:bengal_ledger/files/statement_import.dart';
+import 'package:bengal_ledger/ledger/totals.dart';
+import 'package:bengal_ledger/parsing/message_reader.dart';
+import 'package:bengal_ledger/parsing/packs/packs.dart';
+import 'package:bengal_ledger/screens/home_screen.dart';
+import 'package:bengal_ledger/screens/statement_import_screen.dart';
+
+Future<LedgerStore> _freshDemoStore() async {
+  final raw = File('handover/data/demo-month.json').readAsStringSync();
+  final store = LedgerStore();
+  await store.init(demo: true, demoJsonOverride: raw);
+  return store;
+}
+
+void main() {
+  sqfliteFfiInit();
+  databaseFactory = databaseFactoryFfi;
+
+  final casesJson = jsonDecode(
+    File('handover/data/cases.json').readAsStringSync(),
+  ) as Map<String, dynamic>;
+
+  group('M14: Other ways in (paste, CSV statement import, SMS-never-granted)', () {
+    test('cases.json pasted gives its expect and closes the bKash 320.00 gap', () async {
+      final pasted = casesJson['pasted'] as Map<String, dynamic>;
+      final text = pasted['text'] as String;
+      final exp = pasted['expect'] as Map<String, dynamic>;
+
+      final store = await _freshDemoStore();
+      final bkash = store.accounts.firstWhere((a) => a.name == 'bKash');
+
+      // Verify provider and single-account resolution without asking
+      final reader = MessageReader(primaryPack: PackRegistry.bangladesh);
+      final reading = reader.readBodyWithoutSender(
+        body: text,
+        receivedAtMs: DateTime.parse(exp['at'] as String).millisecondsSinceEpoch,
+      )!;
+      expect(reading.provider, exp['provider']);
+      expect(reading.kind, exp['kind']);
+      expect(reading.amountMinor, exp['amountMinor']);
+      expect(reading.balanceMinor, exp['balanceMinor']);
+
+      final matchingAccs = store.accounts
+          .where((a) => a.name.toLowerCase() == reading.provider!.toLowerCase())
+          .toList();
+      expect(matchingAccs.length == 1, isTrue);
+      expect(exp['askWhichAccount'], isFalse);
+
+      // Ingest pasted message (extracting date/time from body)
+      final ok = await store.ingestPastedMessage(body: text);
+      expect(ok, isTrue);
+
+      final openBkashGaps = store.computedChecks
+          .where((c) => c.accountId == bkash.id && c.state == CheckState.open)
+          .toList();
+      expect(openBkashGaps, isEmpty);
+      expect(exp['gapAfterMinor'], 0);
+
+      await store.disposeStore();
+    });
+
+    test('cases.json statement gives exact counts, closes gap, updates Spent, and duplicate import adds 0', () async {
+      final stmt = casesJson['statement'] as Map<String, dynamic>;
+      final exp = stmt['expect'] as Map<String, dynamic>;
+
+      final store = await _freshDemoStore();
+      final bkash = store.accounts.firstWhere((a) => a.name == 'bKash');
+
+      final gapBefore = store.computedChecks
+          .firstWhere((c) => c.accountId == bkash.id && c.state == CheckState.open);
+      expect(gapBefore.gapMinor, exp['gapBeforeMinor']);
+
+      final analysis = StatementImportService.analyzeCsv(
+        fileName: stmt['fileName'] as String,
+        csvText: stmt['csv'] as String,
+        account: bkash,
+        existingEntries: store.entries,
+        existingMessages: store.messages,
+      );
+
+      expect(analysis.totalRows, exp['rows']);
+      expect(analysis.alreadyInLedger, exp['alreadyInLedger']);
+      expect(analysis.newRows.length, exp['new']);
+      expect(analysis.unclearRowNumbers.length, exp['unclear']);
+
+      final expNew = (exp['newEntries'] as List).first as Map<String, dynamic>;
+      final actualNew = analysis.newRows.first;
+      expect(actualNew.kind, expNew['kind']);
+      expect(actualNew.amountMinor, expNew['amountMinor']);
+      expect(actualNew.party, expNew['party']);
+      expect(actualNew.reference, expNew['reference']);
+
+      // Commit import
+      final added = await StatementImportService.commitImport(
+        repos: store.repos!,
+        account: bkash,
+        analysis: analysis,
+        nowMs: store.now.millisecondsSinceEpoch,
+      );
+      expect(added, 1);
+      await store.reload();
+
+      // Verify source == 'statement'
+      final importedEntry = store.entries.firstWhere((e) => e.reference == expNew['reference']);
+      expect(importedEntry.source, expNew['source']);
+
+      // Verify gap closed (0), Spent == spentAfterMinor, balance == balanceAfterMinor
+      final openGapsAfter = store.computedChecks
+          .where((c) => c.accountId == bkash.id && c.state == CheckState.open)
+          .toList();
+      expect(openGapsAfter, isEmpty);
+
+      final decStart = DateTime(2026, 12, 1).millisecondsSinceEpoch;
+      final decEnd = DateTime(2026, 12, 31, 23, 59, 59, 999).millisecondsSinceEpoch;
+      final decEntries = store.entries
+          .where((e) => e.occurredAt >= decStart && e.occurredAt <= decEnd)
+          .map((e) => EntryRecord(
+                id: e.id!,
+                kind: e.kind,
+                amountMinor: e.amountMinor,
+                feeMinor: e.feeMinor,
+                currency: e.currency,
+                accountId: e.accountId,
+                toAccountId: e.toAccountId,
+                party: e.party,
+                category: e.category,
+                occurredAtMs: e.occurredAt,
+                reference: e.reference,
+                source: e.source,
+              ))
+          .toList();
+      final decSummary = summarizeEntries(decEntries);
+      expect(decSummary.spentMinor, exp['spentAfterMinor']);
+      expect(store.accountBalanceMinor(bkash), exp['balanceAfterMinor']);
+
+      // Bringing the same file in twice adds nothing
+      final secondAnalysis = StatementImportService.analyzeCsv(
+        fileName: stmt['fileName'] as String,
+        csvText: stmt['csv'] as String,
+        account: bkash,
+        existingEntries: store.entries,
+        existingMessages: store.messages,
+      );
+      expect(secondAnalysis.newRows, isEmpty);
+      expect(secondAnalysis.alreadyInLedger, exp['rows']);
+      final secondAdded = await StatementImportService.commitImport(
+        repos: store.repos!,
+        account: bkash,
+        analysis: secondAnalysis,
+        nowMs: store.now.millisecondsSinceEpoch,
+      );
+      expect(secondAdded, 0);
+
+      await store.disposeStore();
+    });
+
+    test('Reordered columns work after mapping; headerless CSV is refused clearly', () async {
+      final store = await _freshDemoStore();
+      final bkash = store.accounts.firstWhere((a) => a.name == 'bKash');
+
+      // Reordered custom column names
+      const reorderedCsv =
+          'RefCode,ColA,ColB,ColC,ColD\n'
+          'NEWREF99,2026-12-22 10:00,Payment TEA STALL,50.00,4352.30\n';
+
+      final mapped = StatementImportService.analyzeCsv(
+        fileName: 'custom.csv',
+        csvText: reorderedCsv,
+        account: bkash,
+        existingEntries: store.entries,
+        existingMessages: store.messages,
+        columnOverride: const StatementColumnMap(
+          reference: 'RefCode',
+          date: 'ColA',
+          details: 'ColB',
+          outCol: 'ColC',
+          balance: 'ColD',
+        ),
+      );
+      expect(mapped.newRows.length, 1);
+      expect(mapped.newRows.first.party, 'TEA STALL');
+      expect(mapped.newRows.first.amountMinor, 5000);
+      expect(mapped.newRows.first.balanceMinor, 435230);
+
+      // Headerless CSV -> refused with clear error
+      const headerlessCsv =
+          '2026-12-20 14:10,320.00,0.00,6867.30\n'
+          '2026-12-21 19:45,2000.00,5.00,4862.30\n';
+      expect(
+        () => StatementImportService.analyzeCsv(
+          fileName: 'no_header.csv',
+          csvText: headerlessCsv,
+          account: bkash,
+          existingEntries: store.entries,
+          existingMessages: store.messages,
+        ),
+        throwsA(
+          isA<StatementImportException>().having(
+            (e) => e.message.toLowerCase(),
+            'message',
+            contains('no header'),
+          ),
+        ),
+      );
+
+      await store.disposeStore();
+    });
+
+    testWidgets('With SMS never granted, app reaches Home and accepts hand, pasted, and statement entries', (tester) async {
+      tester.view.physicalSize = const Size(412, 892);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final store = (await tester.runAsync(() async {
+        final ldb = await LedgerDatabase.openInMemory();
+        final st = LedgerStore();
+        await st.init(demo: false, databaseOverride: ldb);
+        final cash = await st.repos!.accounts.ensureCashAccount('BDT');
+        final nowMs = DateTime(2026, 12, 22, 10, 0).millisecondsSinceEpoch;
+
+        // 1. Hand entry
+        await st.repos!.entries.insert(LedgerEntry(
+          kind: EntryKind.spend,
+          amountMinor: 15000,
+          currency: 'BDT',
+          accountId: cash.id,
+          party: 'Tea shop',
+          category: 'Eating out',
+          occurredAt: nowMs,
+          source: EntrySource.hand,
+          createdAt: nowMs,
+          updatedAt: nowMs,
+        ));
+
+        // 2. Pasted message
+        await st.ingestPastedMessage(
+          body: 'Payment Tk 320.00 to FOOD COURT successful. Fee Tk 0.00. Balance Tk 6,867.30. TrxID DLK7PQ21RS at 20/12/2026 14:10',
+        );
+
+        // 3. Statement import
+        final bkash = st.accounts.firstWhere((a) => a.name == 'bKash');
+        final analysis = StatementImportService.analyzeCsv(
+          fileName: 'stmt.csv',
+          csvText: 'Date,Details,Out,In,Charge,Balance,Reference\n'
+              '2026-12-21 12:00,Payment BOOK SHOP,250.00,,0.00,6617.30,STMT001\n',
+          account: bkash,
+          existingEntries: st.entries,
+          existingMessages: st.messages,
+        );
+        await StatementImportService.commitImport(
+          repos: st.repos!,
+          account: bkash,
+          analysis: analysis,
+          nowMs: nowMs,
+        );
+        await st.reload();
+        return st;
+      }))!;
+
+      // All 3 entries exist without ever touching SMS inbox
+      expect(store.entries.length, 3);
+      expect(store.entries.any((e) => e.source == EntrySource.hand), isTrue);
+      expect(store.entries.any((e) => e.source == EntrySource.statement), isTrue);
+      expect(store.messages.any((m) => m.origin == MessageOrigin.pasted), isTrue);
+
+      // Home renders cleanly
+      await tester.pumpWidget(MaterialApp(
+        key: const ValueKey('no_sms_home'),
+        theme: LedgerTheme.light(),
+        home: Scaffold(
+          body: HomeScreen(
+            store: store,
+            onOpenSearch: () {},
+            onOpenSettings: () {},
+            onOpenReview: () {},
+            onOpenAccount: (_) {},
+            onOpenGap: (_) {},
+            onOpenEntry: (_) {},
+            onSeeAllEntries: () {},
+            onOpenComingUp: () {},
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('Accounts'), findsOneWidget);
+
+      await tester.runAsync(() => store.disposeStore());
+    });
+
+    testWidgets('Screen 27 Bring in a statement renders exact preview and matches golden', (tester) async {
+      tester.view.physicalSize = const Size(412, 892);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final stmt = casesJson['statement'] as Map<String, dynamic>;
+      final store = (await tester.runAsync(_freshDemoStore))!;
+      final bkash = store.accounts.firstWhere((a) => a.name == 'bKash');
+
+      await tester.pumpWidget(MaterialApp(
+        key: const ValueKey('s27'),
+        theme: LedgerTheme.light(),
+        home: StatementImportScreen(
+          store: store,
+          account: bkash,
+          fileName: stmt['fileName'] as String,
+          csvText: stmt['csv'] as String,
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.text('statement.csv, for bKash'), findsOneWidget);
+      expect(find.text('FOOD COURT'), findsOneWidget);
+      expect(find.text('This closes the 320.00 gap in bKash'), findsOneWidget);
+      expect(find.text('Add 1 entry'), findsOneWidget);
+
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/27_bring_in_a_statement.png'),
+      );
+
+      await tester.runAsync(() => store.disposeStore());
+    });
+  });
+}

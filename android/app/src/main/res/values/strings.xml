@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_add_entry_short">Add an entry</string>
+    <string name="shortcut_add_entry_long">Add an entry to Bengal Ledger</string>
+</resources>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="add_entry"
+        android:enabled="true"
+        android:icon="@mipmap/launcher_icon"
+        android:shortcutShortLabel="@string/shortcut_add_entry_short"
+        android:shortcutLongLabel="@string/shortcut_add_entry_long">
+        <intent
+            android:action="bengalledger.offline.sms.ACTION_ADD_ENTRY"
+            android:targetPackage="bengalledger.offline.sms"
+            android:targetClass="bengalledger.offline.sms.MainActivity" />
+    </shortcut>
+</shortcuts>

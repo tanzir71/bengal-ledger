@@ -303,8 +303,8 @@ class LedgerStore extends ChangeNotifier {
     await reload();
   }
 
-  /// Parses a pasted SMS body (from screen 09 or Settings) and books it if it
-  /// closes a gap or is understood. Returns true if an entry was added.
+  /// Parses a pasted/shared SMS body (from screen 09, Review, or Settings) and books it.
+  /// Extracts the timestamp from the message text when [occurredAtMs] is not provided.
   Future<bool> ingestPastedMessage({
     required String body,
     Account? accountHint,
@@ -316,7 +316,8 @@ class LedgerStore extends ChangeNotifier {
       primaryPack: _primaryPack,
       activePacks: _activePacks,
     );
-    final ts = occurredAtMs ?? _now.millisecondsSinceEpoch;
+    final extractedTs = _extractDateTimeMs(body);
+    final ts = occurredAtMs ?? extractedTs ?? _now.millisecondsSinceEpoch;
     final reading = reader.readBodyWithoutSender(body: body, receivedAtMs: ts);
     if (reading == null || reading.amountMinor == null) {
       return false;
@@ -347,6 +348,22 @@ class LedgerStore extends ChangeNotifier {
     );
     await reload();
     return report.bookedCount > 0 || report.reviewCount > 0;
+  }
+
+  static int? _extractDateTimeMs(String body) {
+    // e.g. "at 20/12/2026 14:10" or "20/12/2026 14:10"
+    final m = RegExp(r'\b(\d{1,2})/(\d{1,2})/(\d{4})\s+(\d{1,2}):(\d{2})\b')
+        .firstMatch(body);
+    if (m != null) {
+      return DateTime(
+        int.parse(m.group(3)!),
+        int.parse(m.group(2)!),
+        int.parse(m.group(1)!),
+        int.parse(m.group(4)!),
+        int.parse(m.group(5)!),
+      ).millisecondsSinceEpoch;
+    }
+    return null;
   }
 
   List<LedgerMessage> messagesForEntry(int entryId) =>
