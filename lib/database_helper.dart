@@ -1,264 +1,338 @@
+import 'package:intl/intl.dart';
 import 'package:sqflite/sqflite.dart';
-import 'package:path/path.dart';
+import 'data/fingerprint.dart';
+import 'data/ledger_database.dart';
+import 'data/models.dart';
+import 'data/repositories.dart';
 import 'models/transaction.dart';
 
+/// Compatibility bridge pointing v1 screens at Schema 5 repositories.
+/// Replaced progressively in M3–M4 by `LedgerStore`.
 class DatabaseHelper {
   static final DatabaseHelper _instance = DatabaseHelper._internal();
   factory DatabaseHelper() => _instance;
   DatabaseHelper._internal();
 
-  Database? _database;
+  LedgerDatabase? _ledgerDb;
+  LedgerRepositories? _repos;
+
+  Future<LedgerRepositories> get repos async {
+    if (_repos != null) return _repos!;
+    _ledgerDb = await LedgerDatabase.openDefault();
+    _repos = LedgerRepositories(_ledgerDb!);
+    return _repos!;
+  }
 
   Future<Database> get database async {
-    if (_database != null) return _database!;
-    _database = await _initDatabase();
-    return _database!;
-  }
-
-  Future<Database> _initDatabase() async {
-    String path = join(await getDatabasesPath(), 'bengal_ledger.db');
-    return await openDatabase(
-      path,
-      version: 4,
-      onCreate: _onCreate,
-      onUpgrade: _onUpgrade,
-    );
-  }
-
-  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
-    if (oldVersion < 2) {
-      await db.execute('ALTER TABLE transactions ADD COLUMN is_deleted INTEGER DEFAULT 0');
-    }
-    if (oldVersion < 3) {
-      await db.execute('CREATE TABLE IF NOT EXISTS custom_senders (id INTEGER PRIMARY KEY AUTOINCREMENT, sender_name TEXT UNIQUE)');
-    }
-    if (oldVersion < 4) {
-      await db.execute('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)');
-    }
-  }
-
-  Future<void> _onCreate(Database db, int version) async {
-    await db.execute('''
-      CREATE TABLE transactions(
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        date TEXT,
-        time TEXT,
-        amount REAL,
-        currency TEXT,
-        country TEXT,
-        type TEXT,
-        source TEXT,
-        description TEXT,
-        from_account TEXT,
-        from_sender TEXT,
-        vendor_or_website TEXT,
-        notes TEXT,
-        is_deleted INTEGER DEFAULT 0
-      )
-    ''');
-    await db.execute('''
-      CREATE TABLE custom_senders(
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        sender_name TEXT UNIQUE
-      )
-    ''');
-    await db.execute('''
-      CREATE TABLE settings(
-        key TEXT PRIMARY KEY,
-        value TEXT
-      )
-    ''');
+    final r = await repos;
+    return r.ldb.db;
   }
 
   Future<void> saveSetting(String key, String value) async {
-    final db = await database;
-    await db.insert(
-      'settings',
-      {'key': key, 'value': value},
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    final r = await repos;
+    await r.settings.put(key, value);
   }
 
   Future<String?> getSetting(String key) async {
-    final db = await database;
-    final List<Map<String, dynamic>> maps = await db.query(
-      'settings',
-      where: 'key = ?',
-      whereArgs: [key],
-    );
-    if (maps.isNotEmpty) {
-      return maps.first['value'] as String;
-    }
-    return null;
+    final r = await repos;
+    return r.settings.get(key);
   }
 
-  Future<int> insertTransaction(AppTransaction transaction) async {
-    final db = await database;
-    return await db.insert('transactions', transaction.toMap());
+  Future<String> _activeCurrency() async {
+    final country = await getSetting('selected_country') ?? 'Bangladesh (BDT)';
+    final match = RegExp(r'\(([A-Z]{3})\)').firstMatch(country);
+    return match?.group(1) ?? 'BDT';
   }
 
-  Future<List<AppTransaction>> getTransactions({String? startDate, String? endDate}) async {
-    final db = await database;
-    
-    String whereStr = 'is_deleted = ?';
-    List<dynamic> whereArgs = [0];
-    
-    if (startDate != null && endDate != null) {
-      whereStr += ' AND date >= ? AND date <= ?';
-      whereArgs.addAll([startDate, endDate]);
+  Future<bool> hasSmsFingerprint({
+    required String sender,
+    required int receivedAtMs,
+    required String body,
+  }) async {
+    final r = await repos;
+    final fp = inboxFingerprint(
+      sender: sender,
+      receivedAtMs: receivedAtMs,
+      body: body,
+    );
+    return r.messages.existsByFingerprint(fp);
+  }
+
+  Future<int> insertTransaction(
+    AppTransaction transaction, {
+    int? receivedAtMs,
+  }) async {
+    final r = await repos;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final occurredAt = receivedAtMs ?? _toEpochMs(transaction.date, transaction.time, nowMs);
+    final amountMinor = MoneyMinor.parse(transaction.amount.toStringAsFixed(2));
+    final kind = transaction.type == 'Income' ? EntryKind.income : EntryKind.spend;
+    final currency = transaction.currency.toUpperCase();
+
+    int accountId;
+    final messageIds = <int>[];
+
+    if (transaction.source == 'sms') {
+      final sender = (transaction.fromSender?.trim().isNotEmpty ?? false)
+          ? transaction.fromSender!.trim()
+          : 'unknown';
+      final mask = (transaction.fromAccount?.trim().isNotEmpty ?? false)
+          ? transaction.fromAccount!.trim()
+          : sender;
+      final account = await r.accounts.upsert(Account(
+        provider: sender,
+        mask: mask,
+        name: mask,
+        type: AccountType.bank,
+        currency: currency,
+      ));
+      accountId = account.id!;
+
+      if (transaction.description != null && transaction.description!.isNotEmpty) {
+        final fp = inboxFingerprint(
+          sender: sender,
+          receivedAtMs: occurredAt,
+          body: transaction.description!,
+        );
+        final existing = await r.messages.getByFingerprint(fp);
+        if (existing != null) {
+          messageIds.add(existing.id!);
+        } else {
+          final msgId = await r.messages.insert(LedgerMessage(
+            fingerprint: fp,
+            sender: sender,
+            body: transaction.description!,
+            receivedAt: occurredAt,
+            state: MessageState.booked,
+            origin: MessageOrigin.inbox,
+            accountId: accountId,
+          ));
+          messageIds.add(msgId);
+        }
+      }
+    } else {
+      final cash = await r.accounts.ensureCashAccount(currency);
+      accountId = cash.id!;
     }
 
-    final List<Map<String, dynamic>> maps = await db.query(
-      'transactions',
-      where: whereStr,
-      whereArgs: whereArgs,
-      orderBy: 'date DESC, time DESC',
+    return r.entries.insert(
+      LedgerEntry(
+        kind: kind,
+        amountMinor: amountMinor,
+        currency: currency,
+        accountId: accountId,
+        party: transaction.vendorOrWebsite ?? transaction.fromSender,
+        occurredAt: occurredAt,
+        note: transaction.notes,
+        source: transaction.source == 'sms' ? EntrySource.sms : EntrySource.hand,
+        deletedAt: transaction.isDeleted != 0 ? occurredAt : null,
+        createdAt: occurredAt,
+        updatedAt: nowMs,
+      ),
+      messageIds: messageIds,
     );
-    return List.generate(maps.length, (i) {
-      return AppTransaction.fromMap(maps[i]);
-    });
+  }
+
+  Future<List<AppTransaction>> getTransactions({
+    String? startDate,
+    String? endDate,
+  }) async {
+    final r = await repos;
+    final startMs = startDate != null ? _dayStartMs(startDate) : null;
+    final endMs = endDate != null ? _dayEndMs(endDate) : null;
+    final entries = await r.entries.listActive(startMs: startMs, endMs: endMs);
+    return _entriesToTransactions(r, entries);
   }
 
   Future<double> getTotalIncome({String? startDate, String? endDate}) async {
-    final db = await database;
-    String query = "SELECT SUM(amount) as total FROM transactions WHERE type = 'Income' AND is_deleted = 0";
-    List<dynamic> args = [];
-    
-    if (startDate != null && endDate != null) {
-      query += " AND date >= ? AND date <= ?";
-      args.addAll([startDate, endDate]);
-    }
-    
-    var result = await db.rawQuery(query, args);
-    return result[0]['total'] != null ? (result[0]['total'] as double) : 0.0;
+    final r = await repos;
+    final currency = await _activeCurrency();
+    final minor = await r.entries.sumIncomeMinor(
+      currency: currency,
+      startMs: startDate != null ? _dayStartMs(startDate) : null,
+      endMs: endDate != null ? _dayEndMs(endDate) : null,
+    );
+    return minor / 100.0;
   }
 
   Future<double> getTotalExpense({String? startDate, String? endDate}) async {
-    final db = await database;
-    String query = "SELECT SUM(amount) as total FROM transactions WHERE type = 'Expense' AND is_deleted = 0";
-    List<dynamic> args = [];
-    
-    if (startDate != null && endDate != null) {
-      query += " AND date >= ? AND date <= ?";
-      args.addAll([startDate, endDate]);
-    }
-    
-    var result = await db.rawQuery(query, args);
-    return result[0]['total'] != null ? (result[0]['total'] as double) : 0.0;
+    final r = await repos;
+    final currency = await _activeCurrency();
+    final minor = await r.entries.sumSpentMinor(
+      currency: currency,
+      startMs: startDate != null ? _dayStartMs(startDate) : null,
+      endMs: endDate != null ? _dayEndMs(endDate) : null,
+    );
+    return minor / 100.0;
   }
 
   Future<List<Map<String, dynamic>>> getMonthlySummary() async {
-    final db = await database;
-    final String query = '''
-      SELECT 
-        strftime('%Y-%m', date) as month,
-        SUM(CASE WHEN type = 'Income' THEN amount ELSE 0 END) as totalIncome,
-        SUM(CASE WHEN type = 'Expense' THEN amount ELSE 0 END) as totalExpense
-      FROM transactions 
-      WHERE is_deleted = 0 
-      GROUP BY month 
-      ORDER BY month DESC
-    ''';
-    return await db.rawQuery(query);
+    final r = await repos;
+    final currency = await _activeCurrency();
+    final entries = await r.entries.listActive(currency: currency);
+    final byMonth = <String, Map<String, int>>{};
+    for (final e in entries) {
+      final dt = DateTime.fromMillisecondsSinceEpoch(e.occurredAt);
+      final key = '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}';
+      final bucket = byMonth.putIfAbsent(key, () => {'in': 0, 'out': 0});
+      if (e.kind == EntryKind.income) {
+        bucket['in'] = bucket['in']! + e.amountMinor;
+      } else if (e.kind == EntryKind.spend) {
+        bucket['out'] = bucket['out']! + e.amountMinor + e.feeMinor;
+      } else if (e.kind == EntryKind.refund) {
+        bucket['out'] = bucket['out']! - e.amountMinor + e.feeMinor;
+      } else if (e.feeMinor > 0) {
+        bucket['out'] = bucket['out']! + e.feeMinor;
+      }
+    }
+    final months = byMonth.keys.toList()..sort((a, b) => b.compareTo(a));
+    return months
+        .map((m) => {
+              'month': m,
+              'totalIncome': byMonth[m]!['in']! / 100.0,
+              'totalExpense': byMonth[m]!['out']! / 100.0,
+            })
+        .toList();
   }
 
   Future<List<AppTransaction>> searchTransactions(String query) async {
-    final db = await database;
-    
-    // Prioritize exact sender match (1), exact word match in description (2), partial match (3)
-    final String sql = '''
-      SELECT *,
-        CASE 
-          WHEN from_sender COLLATE NOCASE = ? THEN 1
-          WHEN description COLLATE NOCASE LIKE ? THEN 2
-          ELSE 3
-        END as match_priority
-      FROM transactions
-      WHERE is_deleted = 0 AND (
-        from_sender COLLATE NOCASE LIKE ? OR
-        description COLLATE NOCASE LIKE ? OR
-        vendor_or_website COLLATE NOCASE LIKE ? OR
-        notes COLLATE NOCASE LIKE ?
-      )
-      ORDER BY match_priority ASC, date DESC, time DESC
-    ''';
-    
-    final exactSender = query.trim();
-    final exactWordDesc = '% ${query.trim()} %';
-    final partialQuery = '%${query.trim()}%';
-    
-    final List<Map<String, dynamic>> maps = await db.rawQuery(
-      sql, 
-      [exactSender, exactWordDesc, partialQuery, partialQuery, partialQuery, partialQuery]
-    );
-    
-    return List.generate(maps.length, (i) {
-      return AppTransaction.fromMap(maps[i]);
-    });
+    final r = await repos;
+    final entries = await r.entries.searchText(query);
+    return _entriesToTransactions(r, entries);
   }
 
   Future<int> updateTransaction(AppTransaction transaction) async {
-    final db = await database;
-    return await db.update(
-      'transactions',
-      transaction.toMap(),
-      where: 'id = ?',
-      whereArgs: [transaction.id],
+    if (transaction.id == null) return 0;
+    final r = await repos;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final amountMinor = MoneyMinor.parse(transaction.amount.toStringAsFixed(2));
+    final kind = transaction.type == 'Income' ? EntryKind.income : EntryKind.spend;
+    await r.entries.updateFields(
+      transaction.id!,
+      kind: kind,
+      amountMinor: amountMinor,
+      party: transaction.vendorOrWebsite,
+      note: transaction.notes,
+      updatedAt: nowMs,
     );
+    return 1;
   }
 
   Future<int> deleteTransaction(int id) async {
-    final db = await database;
-    return await db.update(
-      'transactions',
-      {'is_deleted': 1},
-      where: 'id = ?',
-      whereArgs: [id],
+    final r = await repos;
+    await r.entries.softDelete(
+      id,
+      deletedAt: DateTime.now().millisecondsSinceEpoch,
     );
+    return 1;
   }
 
   Future<int> restoreTransaction(int id) async {
-    final db = await database;
-    return await db.update(
-      'transactions',
-      {'is_deleted': 0},
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    final r = await repos;
+    await r.entries.restore(id);
+    return 1;
   }
 
   Future<List<AppTransaction>> getDeletedTransactions() async {
-    final db = await database;
-    final List<Map<String, dynamic>> maps = await db.query(
-      'transactions',
-      where: 'is_deleted = ?',
-      whereArgs: [1],
-      orderBy: 'date DESC, time DESC',
-    );
-    return List.generate(maps.length, (i) {
-      return AppTransaction.fromMap(maps[i]);
-    });
+    final r = await repos;
+    final entries = await r.entries.listDeleted();
+    return _entriesToTransactions(r, entries);
   }
 
-  // --- Custom Senders Methods ---
   Future<int> insertCustomSender(String senderName) async {
-    final db = await database;
-    try {
-      return await db.insert('custom_senders', {'sender_name': senderName});
-    } catch (e) {
-      // Ignore unique constraint exceptions
-      return -1;
-    }
+    final r = await repos;
+    final currency = await _activeCurrency();
+    final acc = await r.accounts.upsert(Account(
+      provider: senderName,
+      mask: senderName,
+      name: senderName,
+      type: AccountType.bank,
+      currency: currency,
+      state: AccountState.asked,
+    ));
+    return acc.id ?? -1;
   }
 
   Future<List<String>> getCustomSenders() async {
-    final db = await database;
-    final List<Map<String, dynamic>> maps = await db.query('custom_senders');
-    return List.generate(maps.length, (i) => maps[i]['sender_name'] as String);
+    final r = await repos;
+    final asked = await r.accounts.listAll(state: AccountState.asked);
+    return asked.map((a) => a.provider).toList();
   }
 
   Future<int> deleteCustomSender(String senderName) async {
-    final db = await database;
-    return await db.delete('custom_senders', where: 'sender_name = ?', whereArgs: [senderName]);
+    final r = await repos;
+    await r.accounts.deleteByProviderMask(senderName, senderName);
+    return 1;
+  }
+
+  Future<List<AppTransaction>> _entriesToTransactions(
+    LedgerRepositories r,
+    List<LedgerEntry> entries,
+  ) async {
+    final accounts = {
+      for (final a in await r.accounts.listAll()) a.id!: a,
+    };
+    final dateFmt = DateFormat('yyyy-MM-dd');
+    final timeFmt = DateFormat('HH:mm:ss');
+    final out = <AppTransaction>[];
+    for (final e in entries) {
+      final dt = DateTime.fromMillisecondsSinceEpoch(e.occurredAt);
+      final msgs = e.id != null ? await r.messages.forEntry(e.id!) : const <LedgerMessage>[];
+      final acc = e.accountId != null ? accounts[e.accountId] : null;
+      final isIncome = e.kind == EntryKind.income || e.kind == EntryKind.refund;
+      out.add(AppTransaction(
+        id: e.id,
+        date: dateFmt.format(dt),
+        time: timeFmt.format(dt),
+        amount: e.amountMinor / 100.0,
+        currency: e.currency,
+        country: '',
+        type: isIncome ? 'Income' : 'Expense',
+        source: e.source == EntrySource.sms ? 'sms' : 'manual_cod',
+        description: msgs.isNotEmpty ? msgs.first.body : null,
+        fromAccount: acc?.name,
+        fromSender: msgs.isNotEmpty ? msgs.first.sender : acc?.provider,
+        vendorOrWebsite: e.party,
+        notes: e.note,
+        isDeleted: e.deletedAt != null ? 1 : 0,
+      ));
+    }
+    return out;
+  }
+
+  int _toEpochMs(String dateStr, String timeStr, int fallback) {
+    try {
+      final d = dateStr.split('-');
+      final t = timeStr.split(':');
+      return DateTime(
+        int.parse(d[0]),
+        int.parse(d[1]),
+        int.parse(d[2]),
+        t.isNotEmpty ? int.tryParse(t[0]) ?? 0 : 0,
+        t.length > 1 ? int.tryParse(t[1]) ?? 0 : 0,
+        t.length > 2 ? int.tryParse(t[2]) ?? 0 : 0,
+      ).millisecondsSinceEpoch;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  int _dayStartMs(String dateStr) {
+    final d = dateStr.split('-');
+    return DateTime(int.parse(d[0]), int.parse(d[1]), int.parse(d[2]))
+        .millisecondsSinceEpoch;
+  }
+
+  int _dayEndMs(String dateStr) {
+    final d = dateStr.split('-');
+    return DateTime(
+      int.parse(d[0]),
+      int.parse(d[1]),
+      int.parse(d[2]),
+      23,
+      59,
+      59,
+      999,
+    ).millisecondsSinceEpoch;
   }
 }

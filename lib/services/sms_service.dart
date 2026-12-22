@@ -44,28 +44,25 @@ class SmsService {
     );
 
     int newRecords = 0;
-    List<AppTransaction> existingTx = await _dbHelper.getTransactions();
-    Set<String> existingSignatures = existingTx
-        .where((t) => t.source == 'sms')
-        .map((t) => '${t.date}_${t.amount}_${t.fromSender}')
-        .toSet();
 
     List<String> customSenders = await _dbHelper.getCustomSenders();
     Set<String> customSendersLower = customSenders.map((e) => e.toLowerCase()).toSet();
 
     for (var msg in messages) {
       if (msg.sender == null || msg.body == null || msg.date == null) continue;
-      
-      // Removed _targetSenders filter to process all SMS
+
+      final receivedAtMs = msg.date!.millisecondsSinceEpoch;
+      final alreadySeen = await _dbHelper.hasSmsFingerprint(
+        sender: msg.sender!,
+        receivedAtMs: receivedAtMs,
+        body: msg.body!,
+      );
+      if (alreadySeen) continue;
 
       AppTransaction? parsedTx = _parseMessage(msg, country, currency, customSendersLower);
       if (parsedTx != null) {
-        String sig = '${parsedTx.date}_${parsedTx.amount}_${parsedTx.fromSender}';
-        if (!existingSignatures.contains(sig)) {
-          await _dbHelper.insertTransaction(parsedTx);
-          existingSignatures.add(sig);
-          newRecords++;
-        }
+        await _dbHelper.insertTransaction(parsedTx, receivedAtMs: receivedAtMs);
+        newRecords++;
       }
     }
     return newRecords;

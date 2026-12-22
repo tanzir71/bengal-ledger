@@ -62,6 +62,8 @@ class _CodEntryScreenState extends State<CodEntryScreen> {
       country: widget.transaction?.country ?? _selectedCurrency.name,
       type: _type,
       source: widget.transaction?.source ?? 'manual_cod',
+      description: widget.transaction?.description,
+      fromAccount: widget.transaction?.fromAccount,
       vendorOrWebsite: _vendorController.text.isNotEmpty ? _vendorController.text : null,
       fromSender: widget.transaction?.fromSender,
       notes: _notesController.text.isNotEmpty ? _notesController.text : null,
