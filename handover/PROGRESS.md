@@ -4,14 +4,14 @@ Update after every milestone. States: todo, doing, done, skipped (say why).
 "Tests" is the number `flutter test` reports as passed. The gate reads the
 largest number in that column and fails if the count has fallen below it.
 
-Next action: do "Before M0, once" in `AGENTS.md`, then start M0.
+Next action: start M1 (Database).
 
 ## Part one, version 2.0.0
 
 | Milestone | State | Commit | Tests | Checks run and result | Decisions and anything not done |
 |---|---|---|---|---|---|
-| Before M0 | todo | | 1 | | |
-| M0 Safety | todo | | | | |
+| Before M0 | done | 1f1bb2d | 1 | Committed `AGENTS.md` and `handover/` as `Add the handover` and pushed to `origin/main`. | Root `AGENTS.md` matches `handover/AGENTS.md`. |
+| M0 Safety | done | 14802d2 | 5 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=5 (min=5); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` | Build tools committed separately (`14802d2`: Gradle 9.3.1, AGP 9.1.1, minSdk 24, targetSdk 36, debug-key fallback). Bundled static Anek Bangla & Anek Latin (400/500/600) + `OFL.txt`, removed `google_fonts`, pinned `flutter_sms_inbox: 1.0.4`, disabled backup with `data_extraction_rules.xml`, stripped `INTERNET`/`ACCESS_NETWORK_STATE` in release manifest, added `USE_BIOMETRIC` per 03, deleted spare `com.example` `MainActivity.kt`, added `eol=lf` in `.gitattributes` for Flutter's generated desktop registrants so `-AfterPush` stays clean on Windows. Add M0 commit id in M1. |
 | M1 Database | todo | | | | |
 | M2 Reading messages | todo | | | | |
 | M3 Design system and shell | todo | | | | |

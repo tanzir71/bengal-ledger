@@ -13,10 +13,9 @@ dependencies:
   sqflite: ^2.3.0
   path_provider: ^2.1.1
   permission_handler: ^11.0.1
-  flutter_sms_inbox: ^1.0.1
+  flutter_sms_inbox: 1.0.4
   intl: ^0.18.1
   csv: ^5.1.1
-  google_fonts: ^6.1.0
 
 dev_dependencies:
   flutter_test:
@@ -32,3 +31,22 @@ flutter_launcher_icons:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/fonts/OFL.txt
+  fonts:
+    - family: Anek Bangla
+      fonts:
+        - asset: assets/fonts/AnekBangla-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/AnekBangla-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/AnekBangla-SemiBold.ttf
+          weight: 600
+    - family: Anek Latin
+      fonts:
+        - asset: assets/fonts/AnekLatin-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/AnekLatin-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/AnekLatin-SemiBold.ttf
+          weight: 600

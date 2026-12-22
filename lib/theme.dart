@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 class AppTheme {
   // Luminous Finance Colors
@@ -37,13 +36,15 @@ class AppTheme {
         onSurfaceVariant: onSurfaceVariant,
         error: error,
       ),
+      fontFamily: 'Anek Bangla',
+      fontFamilyFallback: const ['Anek Latin'],
       scaffoldBackgroundColor: background,
-      textTheme: GoogleFonts.interTextTheme().copyWith(
-        displayLarge: GoogleFonts.inter(fontSize: 32, fontWeight: FontWeight.w700, color: onSurface),
-        headlineMedium: GoogleFonts.inter(fontSize: 20, fontWeight: FontWeight.w600, color: onSurface),
-        bodyLarge: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.w400, color: onSurface),
-        bodyMedium: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w400, color: neutral),
-        labelMedium: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w500, color: neutral),
+      textTheme: const TextTheme(
+        displayLarge: TextStyle(fontFamily: 'Anek Bangla', fontFamilyFallback: ['Anek Latin'], fontSize: 32, fontWeight: FontWeight.w600, color: onSurface),
+        headlineMedium: TextStyle(fontFamily: 'Anek Bangla', fontFamilyFallback: ['Anek Latin'], fontSize: 20, fontWeight: FontWeight.w600, color: onSurface),
+        bodyLarge: TextStyle(fontFamily: 'Anek Bangla', fontFamilyFallback: ['Anek Latin'], fontSize: 16, fontWeight: FontWeight.w400, color: onSurface),
+        bodyMedium: TextStyle(fontFamily: 'Anek Bangla', fontFamilyFallback: ['Anek Latin'], fontSize: 14, fontWeight: FontWeight.w400, color: neutral),
+        labelMedium: TextStyle(fontFamily: 'Anek Bangla', fontFamilyFallback: ['Anek Latin'], fontSize: 12, fontWeight: FontWeight.w500, color: neutral),
       ),
       appBarTheme: const AppBarTheme(
         backgroundColor: background,
@@ -51,7 +52,8 @@ class AppTheme {
         centerTitle: false,
         iconTheme: IconThemeData(color: onSurface),
         titleTextStyle: TextStyle(
-          fontFamily: 'Inter',
+          fontFamily: 'Anek Bangla',
+          fontFamilyFallback: ['Anek Latin'],
           fontSize: 20,
           fontWeight: FontWeight.w600,
           color: onSurface,
