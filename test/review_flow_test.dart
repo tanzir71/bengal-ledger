@@ -599,4 +599,166 @@ void main() {
       expect(open, isEmpty);
     });
   });
+
+  // 04, "Rules from answers": after an answer, offer once "Also use this for
+  // 6 earlier entries?" Two answers that disagree remove the rule and go
+  // back to asking.
+  group('Rules from answers', () {
+    InboxSms debit(String at, String amount, String balance) => InboxSms(
+          sender: 'PRIMEBANK',
+          body: 'Your A/C 2114***0098 has been debited BDT $amount on '
+              '20-Dec-26. Balance BDT $balance',
+          receivedAtMs: _ms(at),
+        );
+
+    LedgerMessage waitingFrom(LedgerStore store, String sender) => store
+        .reviewItems
+        .map((i) => i.message)
+        .whereType<LedgerMessage>()
+        .firstWhere((m) => m.sender == sender);
+
+    testWidgets(
+        'two answers that disagree remove the rule, and the next message '
+        'asks again', (tester) async {
+      _phone(tester);
+      final store = await _demoStore(tester);
+      final waiting = store.reviewItems.length;
+
+      await tester.runAsync(() => store.answerReviewMessage(
+            waitingFrom(store, 'PRIMEBANK'),
+            kind: EntryKind.spend,
+            inflow: false,
+            party: 'School fee',
+          ));
+      expect(store.rules.single.party, 'School fee');
+      expect(store.reviewItems.length, waiting - 1);
+
+      // The rule reads the next one: 11,800.00 - 500.00 = 11,300.00.
+      await _ingest(tester, store, [
+        debit('2026-12-22T09:00:00+06:00', '500.00', '11,300.00'),
+      ]);
+      expect(store.reviewItems.length, waiting - 1);
+      final byRule = store.entries.firstWhere(
+        (e) => e.party == 'School fee' && e.amountMinor == 50000,
+      );
+
+      // An answer that says the same keeps the rule.
+      final same = await tester.runAsync(
+        () => store.forgetRulesAgainst(byRule, kind: EntryKind.spend),
+      );
+      expect(same, 0);
+      expect(store.rules.length, 1);
+
+      // The user says this one was not spending. That is a second answer,
+      // and it disagrees with the first: the rule goes.
+      final removed = await tester.runAsync(() async {
+        final n = await store.forgetRulesAgainst(byRule, kind: EntryKind.move);
+        await store.reload();
+        return n;
+      });
+      expect(removed, 1);
+      expect(store.rules, isEmpty);
+
+      // So the next one is asked about, and nothing is counted for it.
+      final entries = store.entries.length;
+      await _ingest(tester, store, [
+        debit('2026-12-22T11:00:00+06:00', '300.00', '11,000.00'),
+      ]);
+      expect(store.entries.length, entries);
+      expect(store.reviewItems.length, waiting);
+    });
+
+    testWidgets(
+        'after an answer it offers, once, to use it for the earlier entries',
+        (tester) async {
+      _phone(tester);
+      final store = await _demoStore(tester);
+
+      // Answered once without "Remember": an entry, and no rule.
+      await tester.runAsync(() => store.answerReviewMessage(
+            waitingFrom(store, 'PRIMEBANK'),
+            kind: EntryKind.spend,
+            inflow: false,
+            party: 'Tuition',
+            remember: false,
+          ));
+      expect(store.rules, isEmpty);
+      expect(store.ruleOffer, isNull);
+      final earlier = store.entries.firstWhere((e) => e.party == 'Tuition');
+
+      // The next one from that account waits: 11,800.00 - 500.00.
+      await _ingest(tester, store, [
+        debit('2026-12-20T12:00:00+06:00', '500.00', '11,300.00'),
+      ]);
+      final total = store.totalBalanceMinor;
+      final count = store.entries.length;
+
+      // This time the answer is remembered. One earlier entry from the same
+      // sender would have been read another way.
+      await tester.runAsync(() => store.answerReviewMessage(
+            waitingFrom(store, 'PRIMEBANK'),
+            kind: EntryKind.spend,
+            inflow: false,
+            party: 'School fee',
+          ));
+      expect(store.rules.single.party, 'School fee');
+      expect(store.ruleOffer, isNotNull);
+      expect(store.ruleOffer!.uses.map((u) => u.entryId), [earlier.id]);
+      // Nothing has changed yet.
+      expect(
+        store.entries.firstWhere((e) => e.id == earlier.id).party,
+        'Tuition',
+      );
+
+      await tester.runAsync(store.useRuleOffer);
+      expect(
+        store.entries.firstWhere((e) => e.id == earlier.id).party,
+        'School fee',
+      );
+      expect(store.ruleOffer, isNull);
+      // The same money, under another name.
+      expect(store.entries.length, count + 1);
+      expect(store.totalBalanceMinor, total - 50000);
+    });
+
+    testWidgets('"Not now" on the offer changes nothing, and it is not asked again',
+        (tester) async {
+      _phone(tester);
+      final store = await _demoStore(tester);
+      await tester.runAsync(() => store.answerReviewMessage(
+            waitingFrom(store, 'PRIMEBANK'),
+            kind: EntryKind.spend,
+            inflow: false,
+            party: 'Tuition',
+            remember: false,
+          ));
+      final earlier = store.entries.firstWhere((e) => e.party == 'Tuition');
+      // Older than the two that still wait, so it is the one on screen.
+      await _ingest(tester, store, [
+        debit('2026-12-20T12:00:00+06:00', '500.00', '11,300.00'),
+      ]);
+      await _show(tester, store);
+
+      await tester.enterText(find.byType(TextField), 'School fee');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save, 2 to go'));
+      await _until(
+        tester,
+        () => find.text('Also use this for 1 earlier entry?').evaluate().isNotEmpty,
+      );
+      expect(find.text('Also use this for 1 earlier entry?'), findsOneWidget);
+      expect(find.text('Yes, use it'), findsOneWidget);
+
+      await tester.tap(find.text('Not now'));
+      await _until(tester, () => store.ruleOffer == null);
+      expect(find.text('Also use this for 1 earlier entry?'), findsNothing);
+      expect(
+        store.entries.firstWhere((e) => e.id == earlier.id).party,
+        'Tuition',
+      );
+      // The answer itself stands.
+      expect(store.rules.single.party, 'School fee');
+      expect(store.reviewItems.length, 2);
+    });
+  });
 }

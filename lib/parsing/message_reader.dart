@@ -196,6 +196,27 @@ class MessageReader {
     return null;
   }
 
+  /// Whether [rule] is one this reader would use for a message it read as
+  /// [raw], with no rules, from [sender].
+  bool ruleApplies(ParsingRule rule, Reading raw, String sender) =>
+      _matchBestRule(
+        rules: [rule],
+        provider: raw.provider,
+        sender: sender,
+        layout: raw.layoutId,
+        party: raw.party,
+        direction: raw.direction,
+      ) !=
+      null;
+
+  /// The way the money goes for a kind: out, in, or null for a move, which
+  /// has both.
+  static bool? goesOut(String? kind) => _outKinds.contains(kind)
+      ? true
+      : _inKinds.contains(kind)
+          ? false
+          : null;
+
   static const Set<String> _outKinds = {'spend', 'lent', 'saving', 'repaid'};
   static const Set<String> _inKinds = {
     'income',

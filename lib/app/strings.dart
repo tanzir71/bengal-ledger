@@ -747,6 +747,9 @@ class AppStrings {
     'ordinal_two': '{n}nd',
     'ordinal_three': '{n}rd',
     'ordinal_other': '{n}th',
+    'rule_offer_one': 'Also use this for 1 earlier entry?',
+    'rule_offer_many': 'Also use this for {n} earlier entries?',
+    'yes_use_it': 'Yes, use it',
   };
 
   static const Map<String, String> bn = {
@@ -1436,5 +1439,8 @@ class AppStrings {
     'ordinal_two': '{n}',
     'ordinal_three': '{n}',
     'ordinal_other': '{n}',
+    'rule_offer_one': 'আগের ১টি লেখাতেও এটি ব্যবহার করব?',
+    'rule_offer_many': 'আগের {n}টি লেখাতেও এটি ব্যবহার করব?',
+    'yes_use_it': 'হ্যাঁ, করুন',
   };
 }

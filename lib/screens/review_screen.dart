@@ -139,6 +139,69 @@ class _ReviewScreenState extends State<ReviewScreen> {
     });
   }
 
+  /// 04, "Rules from answers": after an answer, offer once. It is not drawn,
+  /// so it is a sheet with a question and two buttons.
+  Future<void> _offerEarlier() async {
+    final offer = _store.ruleOffer;
+    if (offer == null || !mounted) return;
+    final s = _store.strings;
+    final n = offer.uses.length;
+    final yes = await showModalBottomSheet<bool>(
+      context: context,
+      builder: (ctx) {
+        final p = LedgerPalette.of(ctx);
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              LedgerTokens.sidePadding,
+              LedgerTokens.space20,
+              LedgerTokens.sidePadding,
+              LedgerTokens.space16,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  n == 1
+                      ? s.t('rule_offer_one')
+                      : s.format('rule_offer_many', {'n': s.number(n)}),
+                  style: LedgerTokens.strong(p.ink),
+                ),
+                const SizedBox(height: LedgerTokens.space16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: LedgerButton(
+                        label: s.t('not_now'),
+                        kind: LedgerButtonKind.quiet,
+                        expand: true,
+                        onPressed: () => Navigator.pop(ctx, false),
+                      ),
+                    ),
+                    const SizedBox(width: LedgerTokens.space12),
+                    Expanded(
+                      child: LedgerButton(
+                        label: s.t('yes_use_it'),
+                        expand: true,
+                        onPressed: () => Navigator.pop(ctx, true),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (yes == true) {
+      await _store.useRuleOffer();
+    } else {
+      _store.dismissRuleOffer();
+    }
+  }
+
   Future<void> _run(Future<void> Function() work) async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -467,6 +530,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
             amountMinor: editFigures ? typedAmount : null,
             balanceMinor: typedBalance,
           );
+          await _offerEarlier();
         });
 
     return Scaffold(

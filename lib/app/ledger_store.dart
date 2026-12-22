@@ -22,6 +22,14 @@ import 'strings.dart';
 const bool kDemoMode = bool.fromEnvironment('DEMO', defaultValue: false);
 
 /// Single ChangeNotifier store for the entire app (per 03-architecture.md).
+/// What the store offers once after an answer that made a rule: the same
+/// answer for the earlier entries the rule would have read another way.
+class RuleOffer {
+  final LedgerRule rule;
+  final List<EarlierUse> uses;
+  const RuleOffer({required this.rule, required this.uses});
+}
+
 class LedgerStore extends ChangeNotifier {
   LedgerDatabase? _ldb;
   LedgerRepositories? _repos;
@@ -606,7 +614,8 @@ class LedgerStore extends ChangeNotifier {
         (reading.direction != null && readInflow != inflow) ||
         (balanceMinor != null && balanceMinor != reading.balanceMinor);
 
-    await service.answerReviewMessage(
+    _ruleOffer = null;
+    final entryId = await service.answerReviewMessage(
       messageId: message.id!,
       kind: kind,
       amountMinor: amount,
@@ -631,7 +640,54 @@ class LedgerStore extends ChangeNotifier {
         nowMs: clock,
       );
     }
+    if (service.lastAnswerMadeRule) {
+      final rule = LedgerRule(
+        sender: message.sender,
+        layout: message.layout,
+        party: who,
+        kind: kind,
+        category: category,
+        personId: personId,
+        createdAt: clock,
+      );
+      final uses = await service.earlierEntriesFor(rule, exceptEntryId: entryId);
+      if (uses.isNotEmpty) _ruleOffer = RuleOffer(rule: rule, uses: uses);
+    }
     await reload();
+  }
+
+  RuleOffer? _ruleOffer;
+
+  /// "Also use this for 6 earlier entries?" It is offered once, after the
+  /// answer that made the rule, and is gone with the next answer.
+  RuleOffer? get ruleOffer => _ruleOffer;
+
+  Future<void> useRuleOffer() async {
+    final offer = _ruleOffer;
+    final service = sync;
+    _ruleOffer = null;
+    if (offer == null || service == null) return;
+    await service.useForEarlier(offer.rule, offer.uses, nowMs: _clockMs);
+    await reload();
+  }
+
+  void dismissRuleOffer() {
+    if (_ruleOffer == null) return;
+    _ruleOffer = null;
+    notifyListeners();
+  }
+
+  /// The user has changed what a counted entry is. A rule that read its
+  /// message another way is removed, so the next one like it is asked about.
+  /// The caller reloads.
+  Future<int> forgetRulesAgainst(
+    LedgerEntry entry, {
+    required String kind,
+    int? personId,
+  }) async {
+    final service = sync;
+    if (service == null) return 0;
+    return service.forgetRulesAgainst(entry, kind: kind, personId: personId);
   }
 
   /// "Not mine" or "Closed account" on a message from an account no pack

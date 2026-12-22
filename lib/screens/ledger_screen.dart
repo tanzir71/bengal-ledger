@@ -119,6 +119,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
                   kind: nextKind,
                   updatedAt: widget.store.now.millisecondsSinceEpoch,
                 );
+                await widget.store.forgetRulesAgainst(entry, kind: nextKind);
                 await widget.store.reload();
               },
             ),

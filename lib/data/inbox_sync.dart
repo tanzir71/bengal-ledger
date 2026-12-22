@@ -2140,16 +2140,36 @@ class InboxSyncService {
     );
     final entryId = await repos.entries.insert(entry, messageIds: [messageId]);
 
+    lastAnswerMadeRule = false;
     if (rememberRule) {
-      await repos.rules.insert(LedgerRule(
-        sender: msg.sender,
-        layout: msg.layout,
-        party: party,
-        kind: kind,
-        category: category,
-        personId: personId,
-        createdAt: clock,
-      ));
+      // The rules already kept for this sender, layout, name and way.
+      final about = [
+        for (final r in await repos.rules.listAll())
+          if (_ruleIsAbout(r, sender: msg.sender, layout: msg.layout, kind: kind) &&
+              _sameName(r.party, party))
+            r,
+      ];
+      final against = [
+        for (final r in about)
+          if (r.kind != kind || r.personId != personId) r,
+      ];
+      if (against.isNotEmpty) {
+        // Two answers that disagree: no rule, and it asks again.
+        for (final r in against) {
+          await repos.rules.delete(r.id!);
+        }
+      } else if (about.isEmpty) {
+        await repos.rules.insert(LedgerRule(
+          sender: msg.sender,
+          layout: msg.layout,
+          party: party,
+          kind: kind,
+          category: category,
+          personId: personId,
+          createdAt: clock,
+        ));
+        lastAnswerMadeRule = true;
+      }
     }
 
     if (corrected) await noteCorrection(msg.layout);
@@ -2161,6 +2181,158 @@ class InboxSyncService {
 
     return entryId;
   }
+
+  // ---------------------------------------------------------------------
+  // Rules from answers
+  // ---------------------------------------------------------------------
+
+  /// Whether the last [answerReviewMessage] kept a new rule.
+  bool lastAnswerMadeRule = false;
+
+  static bool _sameName(String? a, String? b) =>
+      (a ?? '').trim().toLowerCase() == (b ?? '').trim().toLowerCase();
+
+  /// A rule from an answer speaks about one sender and layout, and about
+  /// money going one way.
+  static bool _ruleIsAbout(
+    LedgerRule r, {
+    required String sender,
+    required String? layout,
+    required String kind,
+  }) {
+    if (r.sender == null || !_sameName(r.sender, sender)) return false;
+    if (r.layout != layout) return false;
+    final a = MessageReader.goesOut(r.kind);
+    final b = MessageReader.goesOut(kind);
+    return a == null || b == null || a == b;
+  }
+
+  /// The user has said what [entry] is, after it was counted: [kind], and
+  /// [personId] where one was given. A rule that read its message another
+  /// way has now had two answers that disagree. It is removed, and the next
+  /// message like it is asked about. Returns how many rules went.
+  ///
+  /// A category is not an answer of this sort: Review never asks for one,
+  /// so a rule's category is the app's own guess, and a changed category
+  /// leaves the rule alone.
+  Future<int> forgetRulesAgainst(
+    LedgerEntry entry, {
+    required String kind,
+    int? personId,
+  }) async {
+    if (entry.id == null) return 0;
+    final messages = await repos.messages.forEntry(entry.id!);
+    if (messages.isEmpty) return 0;
+    var removed = 0;
+    for (final r in await repos.rules.listAll()) {
+      final about = messages.any((m) =>
+          _ruleIsAbout(r, sender: m.sender, layout: m.layout, kind: entry.kind) &&
+          (r.party == null || _sameName(r.party, entry.party)));
+      if (!about) continue;
+      final disagrees = (r.kind != null && r.kind != kind) ||
+          (personId != null && r.personId != null && r.personId != personId);
+      if (!disagrees) continue;
+      await repos.rules.delete(r.id!);
+      removed++;
+    }
+    return removed;
+  }
+
+  /// The entries [rule] would have read another way, had it been there when
+  /// their messages came. Each is the one entry of a counted message from
+  /// the rule's sender, with money going the rule's way. A move is left
+  /// alone: it has another account on its far side.
+  Future<List<EarlierUse>> earlierEntriesFor(
+    LedgerRule rule, {
+    required int exceptEntryId,
+  }) async {
+    final sender = rule.sender;
+    final kind = rule.kind;
+    final out = MessageReader.goesOut(kind);
+    if (sender == null || kind == null || out == null) return const [];
+    final rows = await repos.exec.rawQuery(
+      'SELECT * FROM messages WHERE LOWER(sender) = LOWER(?) AND state = ? '
+      'ORDER BY received_at ASC, id ASC',
+      [sender, MessageState.booked],
+    );
+    if (rows.isEmpty) return const [];
+
+    final b = _Batch(clock: 0, origin: MessageOrigin.inbox);
+    await _prepare(b, const []);
+    b.parsingRules = const [];
+    final asked = ParsingRule(
+      provider: rule.provider,
+      sender: rule.sender,
+      layout: rule.layout,
+      party: rule.party,
+      kind: rule.kind,
+      category: rule.category,
+      personId: rule.personId,
+    );
+
+    final uses = <EarlierUse>[];
+    for (final row in rows) {
+      final m = LedgerMessage.fromMap(row);
+      final raw = _read(
+        b,
+        InboxSms(sender: m.sender, body: m.body, receivedAtMs: m.receivedAt),
+      );
+      if (!reader.ruleApplies(asked, raw, m.sender)) continue;
+      final found = await repos.exec.query(
+        'entries',
+        where: 'id IN (SELECT entry_id FROM entry_messages '
+            'WHERE message_id = ?) AND ${EntryRepository.activeLeafWhere}',
+        whereArgs: [m.id],
+      );
+      if (found.length != 1) continue;
+      final e = LedgerEntry.fromMap(found.single);
+      if (e.id == exceptEntryId || MessageReader.goesOut(e.kind) != out) {
+        continue;
+      }
+      // A message that names nobody takes the name the user gave.
+      final name = raw.party ?? rule.party;
+      final same = e.kind == kind &&
+          e.personId == rule.personId &&
+          _sameName(e.party, name);
+      if (!same) uses.add(EarlierUse(entryId: e.id!, party: name));
+    }
+    return uses;
+  }
+
+  /// Gives each of [uses] what [rule] says: its kind, its person, and the
+  /// name. The amount, the account and the day stay as they are.
+  Future<void> useForEarlier(
+    LedgerRule rule,
+    List<EarlierUse> uses, {
+    required int nowMs,
+  }) async {
+    await repos.inTransaction((r) async {
+      for (final use in uses) {
+        await r.exec.update(
+          'entries',
+          {
+            'kind': rule.kind,
+            'party': use.party,
+            'person_id': rule.personId,
+            if (rule.kind != EntryKind.spend)
+              'category': null
+            else if (rule.category != null)
+              'category': rule.category,
+            'updated_at': nowMs,
+          },
+          where: 'id = ?',
+          whereArgs: [use.entryId],
+        );
+      }
+    });
+  }
+}
+
+/// One earlier entry a new rule would change, and the name it would get.
+class EarlierUse {
+  final int entryId;
+  final String? party;
+  const EarlierUse({required this.entryId, required this.party});
 }
 
 class _Batch {
