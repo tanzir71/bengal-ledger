@@ -1,0 +1,1398 @@
+{
+ "note": "Made-up ledger used for demo mode and golden tests. now is the clock to use. Amounts ending in Minor are paisa. historyEntries are already-booked entries from July to November; December arrives as messages.",
+ "now": "2026-12-22T09:30:00+06:00",
+ "opening": {
+  "at": "2026-12-01T00:00:00+06:00",
+  "DBBL": 4120000,
+  "bKash": 182050,
+  "Nagad": 64000,
+  "Cash": 230000
+ },
+ "messages": [
+  {
+   "sender": "DBBL",
+   "at": "2026-12-01T10:05:00+06:00",
+   "body": "Dear Customer, your A/C ***1234 credited (Salary) by Tk62,000.00 on 01-Dec-26. C/B Tk1,03,200.00"
+  },
+  {
+   "sender": "DBBL",
+   "at": "2026-12-01T18:20:00+06:00",
+   "body": "Dear Customer, your A/C ***1234 debited (Fund Transfer) by Tk10,000.00 on 01-Dec-26. C/B Tk93,200.00"
+  },
+  {
+   "sender": "bKash",
+   "at": "2026-12-01T18:21:00+06:00",
+   "body": "You have received deposit from iBanking of Tk 10,000.00 from Dutch-Bangla Bank. Fee Tk 0.00. Balance Tk 11,820.50. TrxID DL10AB11CD"
+  },
+  {
+   "sender": "DBBL",
+   "at": "2026-12-02T09:30:00+06:00",
+   "body": "Dear Customer, your A/C ***1234 debited (Fund Transfer) by Tk18,000.00 on 02-Dec-26. C/B Tk75,200.00"
+  },
+  {
+   "sender": "bKash",
+   "at": "2026-12-03T20:14:00+06:00",
+   "body": "Bill successfully paid.\nBiller: DESCO\nA/C: 12****78\nAmount: Tk 2,910.00\nFee: Tk 0.00\nTrxID: DL32EF22GH\nBalance: Tk 8,910.50"
+  },
+  {
+   "sender": "bKash",
+   "at": "2026-12-04T17:40:00+06:00",
+   "body": "Cash Out Tk 3,000.00 to 01712****99 successful. Fee Tk 55.50. Balance Tk 5,855.00. TrxID DL46KQ71ZT at 04/12/2026 17:40"
+  },
+  {
+   "sender": "DBBL",
+   "at": "2026-12-05T19:22:00+06:00",
+   "body": "Dear Customer, your A/C ***1234 debited (POS Purchase) by Tk4,180.50 on 05-Dec-26. C/B Tk71,019.50"
+  },
+  {
+   "sender": "Nagad",
+   "at": "2026-12-07T11:02:00+06:00",
+   "body": "Money Received.\nAmount: Tk 5,000.00\nSender: 01712****55\nRef: N/A\nTxnID: 74ABCD01\nBalance: Tk 5,640.00\n07/12/2026 11:02"
+  },
+  {
+   "sender": "bKash",
+   "at": "2026-12-08T21:10:00+06:00",
+   "body": "Send Money Tk 2,500.00 to 01912****77 successful. Ref N/A. Fee Tk 5.00. Balance Tk 3,350.00. TrxID DL80IJ33KL at 08/12/2026 21:10"
+  },
+  {
+   "sender": "bKash",
+   "at": "2026-12-09T08:55:00+06:00",
+   "body": "Received Recharge request of Tk 400.00 for 01700****01. Balance Tk 2,950.00. TrxID DL91MN44OP"
+  },
+  {
+   "sender": "DBBL",
+   "at": "2026-12-12T12:48:00+06:00",
+   "body": "Dear Customer, your A/C ***1234 debited (ATM Cash Withdrawal) by Tk5,000.00 on 12-Dec-26. C/B Tk66,019.50"
+  },
+  {
+   "sender": "DBBL",
+   "at": "2026-12-13T10:20:00+06:00",
+   "body": "Dear Customer, your A/C ***1234 debited (Fund Transfer) by Tk6,000.00 on 13-Dec-26. C/B Tk60,019.50"
+  },
+  {
+   "sender": "bKash",
+   "at": "2026-12-13T10:21:00+06:00",
+   "body": "You have received deposit from iBanking of Tk 6,000.00 from Dutch-Bangla Bank. Fee Tk 0.00. Balance Tk 8,950.00. TrxID DLD1QR55ST"
+  },
+  {
+   "sender": "bKash",
+   "at": "2026-12-13T10:31:00+06:00",
+   "body": "Bill successfully paid.\nBiller: Link3\nA/C: 12****78\nAmount: Tk 1,050.00\nFee: Tk 0.00\nTrxID: DLD2UV66WX\nBalance: Tk 7,900.00"
+  },
+  {
+   "sender": "DBBL",
+   "at": "2026-12-15T09:00:00+06:00",
+   "body": "Dear Customer, your A/C ***1234 debited (Standing Instruction) by Tk5,000.00 on 15-Dec-26. C/B Tk55,019.50"
+  },
+  {
+   "sender": "Nagad",
+   "at": "2026-12-16T18:05:00+06:00",
+   "body": "Payment Successful.\nAmount: Tk 850.00\nMerchant: MEENA BAZAR\nTxnID: 74EFGH02\nBalance: Tk 4,790.00"
+  },
+  {
+   "sender": "DBBL",
+   "at": "2026-12-17T16:12:00+06:00",
+   "body": "Dear Customer, your A/C ***1234 credited (Fund Transfer) by Tk12,500.00 on 17-Dec-26. C/B Tk67,519.50"
+  },
+  {
+   "sender": "bKash",
+   "at": "2026-12-18T14:26:00+06:00",
+   "body": "You have received Cashback Tk 67.30 for Payment to SHWAPNO. Balance Tk 7,967.30. TrxID DLI3YZ77AB"
+  },
+  {
+   "sender": "bKash",
+   "at": "2026-12-19T20:40:00+06:00",
+   "body": "Payment Tk 780.00 to PATHAO successful. Fee Tk 0.00. Balance Tk 7,187.30. TrxID DLJ4CD88EF at 19/12/2026 20:40"
+  },
+  {
+   "sender": "bKash",
+   "at": "2026-12-21T19:45:00+06:00",
+   "body": "Send Money Tk 2,000.00 to 01712****40 successful. Ref N/A. Fee Tk 5.00. Balance Tk 4,862.30. TrxID DLL5GH99IJ at 21/12/2026 19:45"
+  },
+  {
+   "sender": "bKash",
+   "at": "2026-12-22T09:12:00+06:00",
+   "body": "Payment Tk 460.00 to CHALDAL successful. Fee Tk 0.00. Balance Tk 4,402.30. TrxID DLM6KL10MN at 22/12/2026 09:12"
+  }
+ ],
+ "answers": [
+  {
+   "messageAt": "2026-12-01T10:05:00+06:00",
+   "sender": "DBBL",
+   "party": "Salary",
+   "kind": "income",
+   "category": null
+  },
+  {
+   "messageAt": "2026-12-02T09:30:00+06:00",
+   "sender": "DBBL",
+   "party": "Rent",
+   "kind": "spend",
+   "category": "Rent"
+  },
+  {
+   "messageAt": "2026-12-05T19:22:00+06:00",
+   "sender": "DBBL",
+   "party": "Shwapno",
+   "kind": "spend",
+   "category": "Groceries"
+  },
+  {
+   "messageAt": "2026-12-07T11:02:00+06:00",
+   "sender": "Nagad",
+   "party": "Rafi",
+   "number": "01712****55",
+   "kind": "paid_back",
+   "category": null
+  },
+  {
+   "messageAt": "2026-12-08T21:10:00+06:00",
+   "sender": "bKash",
+   "party": "Nadia",
+   "number": "01912****77",
+   "kind": "lent",
+   "category": null
+  },
+  {
+   "messageAt": "2026-12-15T09:00:00+06:00",
+   "sender": "DBBL",
+   "party": "DPS",
+   "kind": "saving",
+   "category": null
+  },
+  {
+   "messageAt": "2026-12-17T16:12:00+06:00",
+   "sender": "DBBL",
+   "party": "Studio North",
+   "kind": "income",
+   "category": null
+  },
+  {
+   "messageAt": "2026-12-21T19:45:00+06:00",
+   "sender": "bKash",
+   "party": "Ma",
+   "number": "01712****40",
+   "kind": "spend",
+   "category": "Family"
+  }
+ ],
+ "handEntries": [
+  {
+   "at": "2026-12-10T15:30:00+06:00",
+   "account": "Cash",
+   "kind": "spend",
+   "party": "Daraz",
+   "category": "Shopping",
+   "amountMinor": 145000
+  },
+  {
+   "at": "2026-12-11T13:15:00+06:00",
+   "account": "Cash",
+   "kind": "spend",
+   "party": "Lunch",
+   "category": "Eating out",
+   "amountMinor": 62000
+  },
+  {
+   "at": "2026-12-20T13:05:00+06:00",
+   "account": "Cash",
+   "kind": "spend",
+   "party": "Kacchi Bhai",
+   "category": "Eating out",
+   "amountMinor": 118000
+  }
+ ],
+ "leftInReview": [
+  {
+   "sender": "PRIMEBANK",
+   "at": "2026-12-20T11:26:00+06:00",
+   "body": "Your A/C 2114***0098 has been debited BDT 3,200.00 on 20-Dec-26. Balance BDT 11,800.00"
+  },
+  {
+   "sender": "PUBALIBANK",
+   "at": "2026-12-21T10:04:00+06:00",
+   "body": "BDT 7,500.00 credited to A/C 3370***221 on 21-Dec-26. Bal BDT 19,300.00"
+  },
+  {
+   "sender": "UNKNOWNBNK",
+   "at": "2026-12-21T16:40:00+06:00",
+   "body": "A/C 5512***88 debited Tk ১,৫০০.০০. Balance Tk ৮,২৫০.০০"
+  }
+ ],
+ "mustBeIgnored": [
+  {
+   "sender": "GP",
+   "at": "2026-12-19T09:00:00+06:00",
+   "body": "Buy 5GB for Tk 99, valid 7 days. Dial *121*3#. Offer ends tonight!"
+  },
+  {
+   "sender": "bKash",
+   "at": "2026-12-21T19:44:00+06:00",
+   "body": "Your bKash verification code for Payment of Tk 5,000.00 is 482910. Never share it."
+  }
+ ],
+ "plans": [
+  {
+   "source": "hand",
+   "party": "Daraz parcel",
+   "kind": "spend",
+   "category": "Shopping",
+   "nextAt": "2026-12-24",
+   "amountMinor": 129000,
+   "note": "cash on delivery"
+  }
+ ],
+ "dues": [
+  {
+   "party": "Karim Store",
+   "kind": "borrowed",
+   "amountMinor": 86000,
+   "at": "2026-12-17",
+   "account": null
+  }
+ ],
+ "expect": {
+  "balancesMinor": {
+   "DBBL": 6751950,
+   "bKash": 440230,
+   "Nagad": 479000,
+   "Cash": 705000
+  },
+  "youHaveMinor": 8376180,
+  "inMinor": 7450000,
+  "spentMinor": 3387870,
+  "savedMinor": 500000,
+  "lentMinor": 250000,
+  "paidBackMinor": 500000,
+  "movedMinor": 2400000,
+  "chargesMinor": 6550,
+  "gap": {
+   "account": "bKash",
+   "amountMinor": 32000,
+   "after": "2026-12-19T20:40:00+06:00",
+   "before": "2026-12-21T19:45:00+06:00",
+   "expectedMinor": 518230,
+   "statedMinor": 486230
+  },
+  "categoriesMinor": {
+   "Rent": 1800000,
+   "Groceries": 549050,
+   "Bills": 396000,
+   "Family": 200000,
+   "Eating out": 180000,
+   "Shopping": 145000,
+   "Transport": 78000,
+   "Phone": 40000,
+   "Charges": 6550,
+   "Cashback": -6730
+  },
+  "reviewCount": 3,
+  "openingMinor": 4596050,
+  "closingMinor": 8376180,
+  "entriesInDecember": 23,
+  "changeThisMonthMinor": {
+   "total": 3780130,
+   "DBBL": 2631950,
+   "Cash": 475000,
+   "Nagad": 415000,
+   "bKash": 258180
+  },
+  "sameDaysLastMonth": {
+   "openingMinor": 4066550,
+   "inMinor": 6200000,
+   "spentMinor": 3124000,
+   "savedMinor": 500000,
+   "paidBackMinor": 100000,
+   "lentMinor": 0,
+   "closingMinor": 6742550,
+   "categoriesMinor": {
+    "Charges": 4500,
+    "Rent": 1800000,
+    "Bills": 361000,
+    "Groceries": 412000,
+    "Phone": 40000,
+    "Eating out": 234000,
+    "Transport": 75000,
+    "Family": 200000,
+    "Cashback": -2500
+   }
+  },
+  "groupsMinor": {
+   "Fixed": 2236000,
+   "Everyday": 952050,
+   "Other": 199820
+  },
+  "groupChangeMinor": {
+   "Fixed": 35000,
+   "Everyday": 231050,
+   "Other": -2180
+  },
+  "months": [
+   {
+    "month": "Jul",
+    "inMinor": 6200000,
+    "spentMinor": 5148000,
+    "leftPercent": 17.0,
+    "closingMinor": 1677050
+   },
+   {
+    "month": "Aug",
+    "inMinor": 7550000,
+    "spentMinor": 5893000,
+    "leftPercent": 21.9,
+    "closingMinor": 2834050
+   },
+   {
+    "month": "Sep",
+    "inMinor": 6200000,
+    "spentMinor": 5426000,
+    "leftPercent": 12.5,
+    "closingMinor": 3108050
+   },
+   {
+    "month": "Oct",
+    "inMinor": 7600000,
+    "spentMinor": 6041500,
+    "leftPercent": 20.5,
+    "closingMinor": 4066550
+   },
+   {
+    "month": "Nov",
+    "inMinor": 6200000,
+    "spentMinor": 5270500,
+    "leftPercent": 15.0,
+    "closingMinor": 4596050
+   },
+   {
+    "month": "Dec",
+    "inMinor": 7450000,
+    "spentMinor": 3387870,
+    "leftPercent": 54.5,
+    "closingMinor": 8376180
+   }
+  ],
+  "averageLeftMinor": 1194200,
+  "averageLeftPercent": 17.7,
+  "comingUp": [
+   {
+    "date": "2026-12-24",
+    "party": "Daraz parcel",
+    "amountMinor": 129000,
+    "leftAfterMinor": 8247180
+   },
+   {
+    "date": "2027-01-02",
+    "party": "Rent",
+    "amountMinor": 1800000,
+    "leftAfterMinor": 6447180
+   },
+   {
+    "date": "2027-01-03",
+    "party": "DESCO",
+    "amountMinor": 290000,
+    "leftAfterMinor": 6157180
+   },
+   {
+    "date": "2027-01-09",
+    "party": "Recharge",
+    "amountMinor": 40000,
+    "leftAfterMinor": 6117180
+   },
+   {
+    "date": "2027-01-13",
+    "party": "Link3",
+    "amountMinor": 105000,
+    "leftAfterMinor": 6012180
+   },
+   {
+    "date": "2027-01-15",
+    "party": "DPS",
+    "amountMinor": 500000,
+    "leftAfterMinor": 5512180
+   }
+  ],
+  "leftAfterComingUpMinor": 5512180,
+  "bKashThisMonth": {
+   "cameInMinor": 1606730,
+   "wentOutMinor": 1316550,
+   "chargesMinor": 6550
+  },
+  "duesNetMinor": 164000,
+  "searchPathaoOver300": {
+   "count": 6,
+   "totalMinor": 329000,
+   "averageMinor": 54833
+  },
+  "debitMessages": {
+   "note": "landing page bar",
+   "totalMinor": 6219600,
+   "spentMinor": 3069600,
+   "movedMinor": 2400000,
+   "savedMinor": 500000,
+   "lentMinor": 250000
+  },
+  "year": {
+   "label": "Jul 2026 to Jun 2027",
+   "from": "2026-07-01",
+   "to": "2027-06-30",
+   "asOf": "2026-12-22",
+   "openingMinor": 1125050,
+   "inMinor": 41200000,
+   "inBySourceMinor": {
+    "Salary": 37200000,
+    "Studio North": 4000000
+   },
+   "spentMinor": 31166870,
+   "chargesMinor": 11050,
+   "savedMinor": 3000000,
+   "lentMinor": 350000,
+   "paidBackMinor": 600000,
+   "notExplainedMinor": -32000,
+   "closingMinor": 8376180
+  },
+  "balanceOn": {
+   "2026-09-30": {
+    "DBBL": 2711500,
+    "bKash": 182550,
+    "Nagad": 64000,
+    "Cash": 150000,
+    "total": 3108050
+   },
+   "2026-11-30": {
+    "DBBL": 4120000,
+    "bKash": 182050,
+    "Nagad": 64000,
+    "Cash": 230000,
+    "total": 4596050
+   }
+  },
+  "daysCovered": {
+   "note": "total balance divided by average spending per day over the last three complete months, rounded down",
+   "months": [
+    "Sep",
+    "Oct",
+    "Nov"
+   ],
+   "spentMinor": 16738000,
+   "days": 91,
+   "perDayMinor": 183934,
+   "daysCovered": 45
+  }
+ },
+ "historyOpening": {
+  "at": "2026-07-01T00:00:00+06:00",
+  "DBBL": 728500,
+  "bKash": 182550,
+  "Nagad": 64000,
+  "Cash": 150000
+ },
+ "historyEntries": [
+  {
+   "at": "2026-07-01T10:05:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "income",
+   "amountMinor": 6200000,
+   "feeMinor": 0,
+   "party": "Salary",
+   "category": null
+  },
+  {
+   "at": "2026-07-02T09:30:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 1800000,
+   "feeMinor": 0,
+   "party": "Rent",
+   "category": "Rent"
+  },
+  {
+   "at": "2026-07-03T20:10:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 312000,
+   "feeMinor": 0,
+   "party": "DESCO",
+   "category": "Bills"
+  },
+  {
+   "at": "2026-07-06T18:30:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 648000,
+   "feeMinor": 0,
+   "party": "Shwapno",
+   "category": "Groceries"
+  },
+  {
+   "at": "2026-07-09T09:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 40000,
+   "feeMinor": 0,
+   "party": "Recharge",
+   "category": "Phone"
+  },
+  {
+   "at": "2026-07-12T21:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 315000,
+   "feeMinor": 0,
+   "party": "Kacchi Bhai",
+   "category": "Eating out"
+  },
+  {
+   "at": "2026-07-13T10:30:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 105000,
+   "feeMinor": 0,
+   "party": "Link3",
+   "category": "Bills"
+  },
+  {
+   "at": "2026-07-15T09:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "saving",
+   "amountMinor": 500000,
+   "feeMinor": 0,
+   "party": "DPS",
+   "category": null
+  },
+  {
+   "at": "2026-07-18T19:10:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 526000,
+   "feeMinor": 0,
+   "party": "Meena Bazar",
+   "category": "Groceries"
+  },
+  {
+   "at": "2026-07-20T19:40:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 200000,
+   "feeMinor": 0,
+   "party": "Ma",
+   "category": "Family"
+  },
+  {
+   "at": "2026-07-24T12:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 50000,
+   "feeMinor": 0,
+   "party": "01612****66",
+   "category": "Shopping"
+  },
+  {
+   "at": "2026-07-26T20:30:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 289000,
+   "feeMinor": 0,
+   "party": "Star Kabab",
+   "category": "Eating out"
+  },
+  {
+   "at": "2026-07-28T17:45:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 863000,
+   "feeMinor": 0,
+   "party": "Aarong",
+   "category": "Shopping"
+  },
+  {
+   "at": "2026-08-01T10:05:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "income",
+   "amountMinor": 6200000,
+   "feeMinor": 0,
+   "party": "Salary",
+   "category": null
+  },
+  {
+   "at": "2026-08-02T09:30:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 1800000,
+   "feeMinor": 0,
+   "party": "Rent",
+   "category": "Rent"
+  },
+  {
+   "at": "2026-08-03T20:10:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 324000,
+   "feeMinor": 0,
+   "party": "DESCO",
+   "category": "Bills"
+  },
+  {
+   "at": "2026-08-06T18:30:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 648000,
+   "feeMinor": 0,
+   "party": "Shwapno",
+   "category": "Groceries"
+  },
+  {
+   "at": "2026-08-09T09:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 40000,
+   "feeMinor": 0,
+   "party": "Recharge",
+   "category": "Phone"
+  },
+  {
+   "at": "2026-08-12T21:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 315000,
+   "feeMinor": 0,
+   "party": "Kacchi Bhai",
+   "category": "Eating out"
+  },
+  {
+   "at": "2026-08-13T10:30:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 105000,
+   "feeMinor": 0,
+   "party": "Link3",
+   "category": "Bills"
+  },
+  {
+   "at": "2026-08-15T09:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "saving",
+   "amountMinor": 500000,
+   "feeMinor": 0,
+   "party": "DPS",
+   "category": null
+  },
+  {
+   "at": "2026-08-17T16:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "income",
+   "amountMinor": 1350000,
+   "feeMinor": 0,
+   "party": "Studio North",
+   "category": null
+  },
+  {
+   "at": "2026-08-18T19:10:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 526000,
+   "feeMinor": 0,
+   "party": "Meena Bazar",
+   "category": "Groceries"
+  },
+  {
+   "at": "2026-08-20T19:40:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 200000,
+   "feeMinor": 0,
+   "party": "Ma",
+   "category": "Family"
+  },
+  {
+   "at": "2026-08-21T12:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 45000,
+   "feeMinor": 0,
+   "party": "01612****66",
+   "category": "Shopping"
+  },
+  {
+   "at": "2026-08-26T20:30:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 289000,
+   "feeMinor": 0,
+   "party": "Star Kabab",
+   "category": "Eating out"
+  },
+  {
+   "at": "2026-08-28T17:45:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 1601000,
+   "feeMinor": 0,
+   "party": "Aarong",
+   "category": "Shopping"
+  },
+  {
+   "at": "2026-09-01T10:05:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "income",
+   "amountMinor": 6200000,
+   "feeMinor": 0,
+   "party": "Salary",
+   "category": null
+  },
+  {
+   "at": "2026-09-02T09:30:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 1800000,
+   "feeMinor": 0,
+   "party": "Rent",
+   "category": "Rent"
+  },
+  {
+   "at": "2026-09-02T11:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": "bKash",
+   "kind": "move",
+   "amountMinor": 58500,
+   "feeMinor": 0,
+   "party": "Own bKash",
+   "category": null
+  },
+  {
+   "at": "2026-09-02T15:20:00+06:00",
+   "account": "bKash",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 58500,
+   "feeMinor": 0,
+   "party": "Pathao Parcel",
+   "category": "Shopping"
+  },
+  {
+   "at": "2026-09-03T20:10:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 298000,
+   "feeMinor": 0,
+   "party": "DESCO",
+   "category": "Bills"
+  },
+  {
+   "at": "2026-09-06T18:30:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 648000,
+   "feeMinor": 0,
+   "party": "Shwapno",
+   "category": "Groceries"
+  },
+  {
+   "at": "2026-09-09T09:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 40000,
+   "feeMinor": 0,
+   "party": "Recharge",
+   "category": "Phone"
+  },
+  {
+   "at": "2026-09-12T21:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 315000,
+   "feeMinor": 0,
+   "party": "Kacchi Bhai",
+   "category": "Eating out"
+  },
+  {
+   "at": "2026-09-13T10:30:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 105000,
+   "feeMinor": 0,
+   "party": "Link3",
+   "category": "Bills"
+  },
+  {
+   "at": "2026-09-15T09:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "saving",
+   "amountMinor": 500000,
+   "feeMinor": 0,
+   "party": "DPS",
+   "category": null
+  },
+  {
+   "at": "2026-09-16T12:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 50000,
+   "feeMinor": 0,
+   "party": "01612****66",
+   "category": "Shopping"
+  },
+  {
+   "at": "2026-09-18T19:10:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 526000,
+   "feeMinor": 0,
+   "party": "Meena Bazar",
+   "category": "Groceries"
+  },
+  {
+   "at": "2026-09-20T19:40:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 200000,
+   "feeMinor": 0,
+   "party": "Ma",
+   "category": "Family"
+  },
+  {
+   "at": "2026-09-26T20:30:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 289000,
+   "feeMinor": 0,
+   "party": "Star Kabab",
+   "category": "Eating out"
+  },
+  {
+   "at": "2026-09-28T17:45:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 1096500,
+   "feeMinor": 0,
+   "party": "Aarong",
+   "category": "Shopping"
+  },
+  {
+   "at": "2026-10-01T10:05:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "income",
+   "amountMinor": 6200000,
+   "feeMinor": 0,
+   "party": "Salary",
+   "category": null
+  },
+  {
+   "at": "2026-10-02T09:30:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 1800000,
+   "feeMinor": 0,
+   "party": "Rent",
+   "category": "Rent"
+  },
+  {
+   "at": "2026-10-03T20:10:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 276000,
+   "feeMinor": 0,
+   "party": "DESCO",
+   "category": "Bills"
+  },
+  {
+   "at": "2026-10-06T18:30:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 648000,
+   "feeMinor": 0,
+   "party": "Shwapno",
+   "category": "Groceries"
+  },
+  {
+   "at": "2026-10-09T09:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 40000,
+   "feeMinor": 0,
+   "party": "Recharge",
+   "category": "Phone"
+  },
+  {
+   "at": "2026-10-11T14:10:00+06:00",
+   "account": "Cash",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 35000,
+   "feeMinor": 0,
+   "party": "Pathao",
+   "category": "Transport"
+  },
+  {
+   "at": "2026-10-12T21:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 315000,
+   "feeMinor": 0,
+   "party": "Kacchi Bhai",
+   "category": "Eating out"
+  },
+  {
+   "at": "2026-10-13T10:30:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 105000,
+   "feeMinor": 0,
+   "party": "Link3",
+   "category": "Bills"
+  },
+  {
+   "at": "2026-10-14T17:00:00+06:00",
+   "account": "Cash",
+   "toAccount": null,
+   "kind": "lent",
+   "amountMinor": 100000,
+   "feeMinor": 0,
+   "party": "Nadia",
+   "category": null
+  },
+  {
+   "at": "2026-10-15T09:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "saving",
+   "amountMinor": 500000,
+   "feeMinor": 0,
+   "party": "DPS",
+   "category": null
+  },
+  {
+   "at": "2026-10-17T16:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "income",
+   "amountMinor": 1400000,
+   "feeMinor": 0,
+   "party": "Studio North",
+   "category": null
+  },
+  {
+   "at": "2026-10-18T19:10:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 526000,
+   "feeMinor": 0,
+   "party": "Meena Bazar",
+   "category": "Groceries"
+  },
+  {
+   "at": "2026-10-20T19:40:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 200000,
+   "feeMinor": 0,
+   "party": "Ma",
+   "category": "Family"
+  },
+  {
+   "at": "2026-10-26T20:30:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 289000,
+   "feeMinor": 0,
+   "party": "Star Kabab",
+   "category": "Eating out"
+  },
+  {
+   "at": "2026-10-28T17:45:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 1756000,
+   "feeMinor": 0,
+   "party": "Aarong",
+   "category": "Shopping"
+  },
+  {
+   "at": "2026-10-30T19:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": "bKash",
+   "kind": "move",
+   "amountMinor": 51500,
+   "feeMinor": 0,
+   "party": "Own bKash",
+   "category": null
+  },
+  {
+   "at": "2026-10-30T20:15:00+06:00",
+   "account": "bKash",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 51500,
+   "feeMinor": 0,
+   "party": "Pathao Food",
+   "category": "Eating out"
+  },
+  {
+   "at": "2026-11-01T10:05:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "income",
+   "amountMinor": 6200000,
+   "feeMinor": 0,
+   "party": "Salary",
+   "category": null
+  },
+  {
+   "at": "2026-11-02T09:30:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 1800000,
+   "feeMinor": 0,
+   "party": "Rent",
+   "category": "Rent"
+  },
+  {
+   "at": "2026-11-02T20:00:00+06:00",
+   "account": "Nagad",
+   "toAccount": null,
+   "kind": "paid_back",
+   "amountMinor": 100000,
+   "feeMinor": 0,
+   "party": "Nadia",
+   "category": null
+  },
+  {
+   "at": "2026-11-04T20:05:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 256000,
+   "feeMinor": 0,
+   "party": "DESCO",
+   "category": "Bills"
+  },
+  {
+   "at": "2026-11-04T20:40:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 24000,
+   "feeMinor": 0,
+   "party": "Shwapno",
+   "category": "Groceries"
+  },
+  {
+   "at": "2026-11-06T18:30:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 210000,
+   "feeMinor": 0,
+   "party": "Shwapno",
+   "category": "Groceries"
+  },
+  {
+   "at": "2026-11-09T09:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 40000,
+   "feeMinor": 0,
+   "party": "Recharge",
+   "category": "Phone"
+  },
+  {
+   "at": "2026-11-12T21:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 160000,
+   "feeMinor": 0,
+   "party": "Kacchi Bhai",
+   "category": "Eating out"
+  },
+  {
+   "at": "2026-11-13T10:30:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 105000,
+   "feeMinor": 0,
+   "party": "Link3",
+   "category": "Bills"
+  },
+  {
+   "at": "2026-11-14T09:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": "bKash",
+   "kind": "move",
+   "amountMinor": 42000,
+   "feeMinor": 0,
+   "party": "Own bKash",
+   "category": null
+  },
+  {
+   "at": "2026-11-14T18:20:00+06:00",
+   "account": "bKash",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 42000,
+   "feeMinor": 0,
+   "party": "Pathao",
+   "category": "Transport"
+  },
+  {
+   "at": "2026-11-15T09:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "saving",
+   "amountMinor": 500000,
+   "feeMinor": 0,
+   "party": "DPS",
+   "category": null
+  },
+  {
+   "at": "2026-11-16T19:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 73000,
+   "feeMinor": 0,
+   "party": "Meena Bazar",
+   "category": "Groceries"
+  },
+  {
+   "at": "2026-11-19T19:45:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 200000,
+   "feeMinor": 500,
+   "party": "Ma",
+   "category": "Family"
+  },
+  {
+   "at": "2026-11-19T22:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 19500,
+   "feeMinor": 0,
+   "party": "CNG",
+   "category": "Transport"
+  },
+  {
+   "at": "2026-11-21T10:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": "bKash",
+   "kind": "move",
+   "amountMinor": 216000,
+   "feeMinor": 0,
+   "party": "Own bKash",
+   "category": null
+  },
+  {
+   "at": "2026-11-21T10:20:00+06:00",
+   "account": "bKash",
+   "toAccount": "Cash",
+   "kind": "move",
+   "amountMinor": 215000,
+   "feeMinor": 4000,
+   "party": "Cash out",
+   "category": null
+  },
+  {
+   "at": "2026-11-21T10:40:00+06:00",
+   "account": "bKash",
+   "toAccount": null,
+   "kind": "refund",
+   "amountMinor": 2500,
+   "feeMinor": 0,
+   "party": "Cashback, Shwapno",
+   "category": null
+  },
+  {
+   "at": "2026-11-21T13:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 74000,
+   "feeMinor": 0,
+   "party": "Star Kabab",
+   "category": "Eating out"
+  },
+  {
+   "at": "2026-11-21T18:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 105000,
+   "feeMinor": 0,
+   "party": "Shwapno",
+   "category": "Groceries"
+  },
+  {
+   "at": "2026-11-21T20:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 13500,
+   "feeMinor": 0,
+   "party": "CNG",
+   "category": "Transport"
+  },
+  {
+   "at": "2026-11-23T17:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 266000,
+   "feeMinor": 0,
+   "party": "Aarong",
+   "category": "Shopping"
+  },
+  {
+   "at": "2026-11-25T17:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 470000,
+   "feeMinor": 0,
+   "party": "Bata",
+   "category": "Shopping"
+  },
+  {
+   "at": "2026-11-27T18:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 460000,
+   "feeMinor": 0,
+   "party": "Shwapno",
+   "category": "Groceries"
+  },
+  {
+   "at": "2026-11-27T19:00:00+06:00",
+   "account": "Nagad",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 100000,
+   "feeMinor": 0,
+   "party": "Meena Bazar",
+   "category": "Groceries"
+  },
+  {
+   "at": "2026-11-28T12:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": "bKash",
+   "kind": "move",
+   "amountMinor": 64000,
+   "feeMinor": 0,
+   "party": "Own bKash",
+   "category": null
+  },
+  {
+   "at": "2026-11-28T20:30:00+06:00",
+   "account": "bKash",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 64000,
+   "feeMinor": 0,
+   "party": "Pathao Food",
+   "category": "Eating out"
+  },
+  {
+   "at": "2026-11-28T21:30:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 426000,
+   "feeMinor": 0,
+   "party": "Ryans",
+   "category": "Shopping"
+  },
+  {
+   "at": "2026-11-30T19:00:00+06:00",
+   "account": "DBBL",
+   "toAccount": null,
+   "kind": "spend",
+   "amountMinor": 360500,
+   "feeMinor": 0,
+   "party": "Shwapno",
+   "category": "Groceries"
+  }
+ ],
+ "people": [
+  {
+   "name": "Landlord",
+   "party": "Rent",
+   "category": "Rent"
+  },
+  {
+   "name": "Studio North",
+   "party": "Studio North"
+  },
+  {
+   "name": "Ma",
+   "party": "Ma",
+   "number": "01712****40",
+   "category": "Family"
+  },
+  {
+   "name": "Rafi",
+   "party": "Rafi",
+   "number": "01712****55"
+  },
+  {
+   "name": "Nadia",
+   "party": "Nadia",
+   "number": "01912****77"
+  }
+ ]
+}

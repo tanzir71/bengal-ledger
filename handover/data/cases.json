@@ -1,0 +1,277 @@
+{
+ "note": "Made-up cases for milestones M12 to M17. Each case starts from the demo month as it stands at \"now\" unless it says otherwise. Amounts ending in Minor are paisa.",
+ "notConfirmed": {
+  "lastStatedMinor": {
+   "Nagad": 479000
+  },
+  "cases": [
+   {
+    "name": "an old message sent again from a phone number",
+    "sender": "+8801800000000",
+    "at": "2026-12-22T11:05:00+06:00",
+    "body": "Money Received.\nAmount: Tk 5,000.00\nSender: 01712****55\nRef: N/A\nTxnID: 74ZZZZ09\nBalance: Tk 5,640.00\n22/12/2026 11:05",
+    "expect": {
+     "state": "not_confirmed",
+     "booked": false,
+     "reasons": [
+      "sender_is_a_phone_number",
+      "balance_does_not_follow"
+     ],
+     "shouldPrintMinor": 979000,
+     "printsMinor": 564000,
+     "differenceMinor": 415000,
+     "totalsChange": false
+    }
+   },
+   {
+    "name": "the right sender name, the wrong balance",
+    "sender": "Nagad",
+    "at": "2026-12-22T11:05:00+06:00",
+    "body": "Money Received.\nAmount: Tk 5,000.00\nSender: 01712****55\nRef: N/A\nTxnID: 74ZZZZ09\nBalance: Tk 5,640.00\n22/12/2026 11:05",
+    "expect": {
+     "state": "not_confirmed",
+     "booked": false,
+     "reasons": [
+      "balance_does_not_follow"
+     ],
+     "shouldPrintMinor": 979000,
+     "printsMinor": 564000,
+     "differenceMinor": 415000,
+     "totalsChange": false
+    }
+   },
+   {
+    "name": "a real one",
+    "sender": "Nagad",
+    "at": "2026-12-22T11:05:00+06:00",
+    "body": "Money Received.\nAmount: Tk 1,200.00\nSender: 01712****55\nRef: N/A\nTxnID: 74IJKL03\nBalance: Tk 5,990.00\n22/12/2026 11:05",
+    "expect": {
+     "state": "booked",
+     "booked": true,
+     "reasons": [],
+     "balanceMinor": 599000
+    }
+   }
+  ],
+  "settledLater": [
+   {
+    "name": "the next real message shows the money never came",
+    "after": "the right sender name, the wrong balance",
+    "next": {
+     "sender": "Nagad",
+     "at": "2026-12-22T15:30:00+06:00",
+     "body": "Payment Successful.\nAmount: Tk 250.00\nMerchant: DEMO STORE\nTxnID: 74MNOP04\nBalance: Tk 4,540.00"
+    },
+    "expect": {
+     "firstMessageState": "not_counted",
+     "balanceMinor": 454000,
+     "openGaps": 0
+    }
+   },
+   {
+    "name": "the next real message shows the money did come",
+    "after": "the right sender name, the wrong balance",
+    "next": {
+     "sender": "Nagad",
+     "at": "2026-12-22T15:30:00+06:00",
+     "body": "Payment Successful.\nAmount: Tk 250.00\nMerchant: DEMO STORE\nTxnID: 74MNOP04\nBalance: Tk 9,540.00"
+    },
+    "expect": {
+     "firstMessageState": "booked",
+     "balanceMinor": 954000,
+     "openGaps": 0
+    }
+   }
+  ]
+ },
+ "sameMessageTwice": {
+  "messages": [
+   {
+    "sender": "bKash",
+    "at": "2026-12-22T12:00:00+06:00",
+    "body": "Payment Tk 150.00 to DEMO STORE successful. Fee Tk 0.00. Balance Tk 4,252.30. TrxID DLN1AA11BB at 22/12/2026 12:00"
+   },
+   {
+    "sender": "bKash",
+    "at": "2026-12-22T12:01:00+06:00",
+    "body": "Payment Tk 150.00 to DEMO STORE successful. Fee Tk 0.00. Balance Tk 4,252.30. TrxID DLN1AA11BB at 22/12/2026 12:00"
+   }
+  ],
+  "expect": {
+   "entries": 1,
+   "balanceMinor": 425230,
+   "why": "same account and same reference"
+  }
+ },
+ "paidTwice": {
+  "messages": [
+   {
+    "sender": "bKash",
+    "at": "2026-12-22T13:10:00+06:00",
+    "body": "Payment Tk 780.00 to PATHAO successful. Fee Tk 0.00. Balance Tk 3,622.30. TrxID DLN2CC22DD at 22/12/2026 13:10"
+   },
+   {
+    "sender": "bKash",
+    "at": "2026-12-22T13:14:00+06:00",
+    "body": "Payment Tk 780.00 to PATHAO successful. Fee Tk 0.00. Balance Tk 2,842.30. TrxID DLN2CC25GH at 22/12/2026 13:14"
+   }
+  ],
+  "expect": {
+   "entries": 2,
+   "question": "paid_twice",
+   "party": "PATHAO",
+   "amountMinor": 78000,
+   "minutesApart": 4,
+   "balanceMinor": 284230,
+   "note": "both are booked, because both left the wallet. The question sits in Review."
+  }
+ },
+ "priceChange": {
+  "party": "Link3",
+  "earlierMinor": [
+   105000,
+   105000,
+   105000,
+   105000,
+   105000,
+   105000
+  ],
+  "message": {
+   "sender": "bKash",
+   "at": "2027-01-13T10:31:00+06:00",
+   "body": "Bill successfully paid.\nBiller: Link3\nA/C: 12****78\nAmount: Tk 1,200.00\nFee: Tk 0.00\nTrxID: DMA1EE33FF\nBalance: Tk 3,202.30"
+  },
+  "expect": {
+   "question": "price_changed",
+   "wasMinor": 105000,
+   "nowMinor": 120000,
+   "differenceMinor": 15000,
+   "months": 6
+  }
+ },
+ "chargeCheck": {
+  "earlier": [
+   {
+    "amountMinor": 215000,
+    "feeMinor": 4000
+   },
+   {
+    "amountMinor": 300000,
+    "feeMinor": 5550
+   }
+  ],
+  "message": {
+   "sender": "bKash",
+   "at": "2026-12-22T16:00:00+06:00",
+   "body": "Cash Out Tk 2,000.00 to 01712****99 successful. Fee Tk 50.00. Balance Tk 2,352.30. TrxID DLN3EE33FF at 22/12/2026 16:00"
+  },
+  "expect": {
+   "usualRateHundredthsOfPercent": 185,
+   "thisRateHundredthsOfPercent": 250,
+   "usualFeeMinor": 3709,
+   "moreThanUsualMinor": 1291,
+   "question": "charge_higher"
+  }
+ },
+ "statement": {
+  "account": "bKash",
+  "fileName": "statement.csv",
+  "csv": "Date,Details,Out,In,Charge,Balance,Reference\n2026-12-01 18:21,Deposit from Dutch-Bangla Bank,,\"10,000.00\",0.00,\"11,820.50\",DL10AB11CD\n2026-12-03 20:14,Bill payment DESCO,\"2,910.00\",,0.00,\"8,910.50\",DL32EF22GH\n2026-12-04 17:40,Cash out 01712****99,\"3,000.00\",,55.50,\"5,855.00\",DL46KQ71ZT\n2026-12-08 21:10,Send money 01912****77,\"2,500.00\",,5.00,\"3,350.00\",DL80IJ33KL\n2026-12-09 08:55,Mobile recharge 01700****01,400.00,,0.00,\"2,950.00\",DL91MN44OP\n2026-12-13 10:21,Deposit from Dutch-Bangla Bank,,\"6,000.00\",0.00,\"8,950.00\",DLD1QR55ST\n2026-12-13 10:31,Bill payment Link3,\"1,050.00\",,0.00,\"7,900.00\",DLD2UV66WX\n2026-12-18 14:26,Cashback SHWAPNO,,67.30,0.00,\"7,967.30\",DLI3YZ77AB\n2026-12-19 20:40,Payment PATHAO,780.00,,0.00,\"7,187.30\",DLJ4CD88EF\n2026-12-20 14:10,Payment FOOD COURT,320.00,,0.00,\"6,867.30\",DLK7PQ21RS\n2026-12-21 19:45,Send money 01712****40,\"2,000.00\",,5.00,\"4,862.30\",DLL5GH99IJ\n2026-12-22 09:12,Payment CHALDAL,460.00,,0.00,\"4,402.30\",DLM6KL10MN\n",
+  "columns": {
+   "date": "Date",
+   "details": "Details",
+   "out": "Out",
+   "in": "In",
+   "charge": "Charge",
+   "balance": "Balance",
+   "reference": "Reference"
+  },
+  "expect": {
+   "rows": 12,
+   "alreadyInLedger": 11,
+   "new": 1,
+   "unclear": 0,
+   "newEntries": [
+    {
+     "at": "2026-12-20T14:10:00+06:00",
+     "kind": "spend",
+     "amountMinor": 32000,
+     "party": "FOOD COURT",
+     "reference": "DLK7PQ21RS",
+     "source": "statement"
+    }
+   ],
+   "gapBeforeMinor": 32000,
+   "gapAfterMinor": 0,
+   "spentAfterMinor": 3419870,
+   "balanceAfterMinor": 440230
+  }
+ },
+ "pasted": {
+  "text": "Payment Tk 320.00 to FOOD COURT successful. Fee Tk 0.00. Balance Tk 6,867.30. TrxID DLK7PQ21RS at 20/12/2026 14:10",
+  "expect": {
+   "provider": "bKash",
+   "askWhichAccount": false,
+   "at": "2026-12-20T14:10:00+06:00",
+   "kind": "spend",
+   "amountMinor": 32000,
+   "balanceMinor": 686730,
+   "gapAfterMinor": 0
+  }
+ },
+ "taught": {
+  "sender": "ABCBANK",
+  "first": "Your A/C 5512***88 debited Tk 1,500.00 at GREEN MART on 21-Dec-26. Avl Bal Tk 8,250.00. Ref 884213",
+  "picks": {
+   "amount": "1,500.00",
+   "balance": "8,250.00",
+   "party": "GREEN MART",
+   "reference": "884213"
+  },
+  "kind": "spend",
+  "template": "Your A/C {account} debited Tk {amount} at {party} on {date}. Avl Bal Tk {balance}. Ref {reference}",
+  "safeCopy": "Your A/C 0000***00 debited Tk 0,000.00 at NAME on 00-Dec-00. Avl Bal Tk 0,000.00. Ref 000000",
+  "then": [
+   {
+    "body": "Your A/C 5512***88 debited Tk 320.00 at CITY PHARMA on 22-Dec-26. Avl Bal Tk 7,930.00. Ref 884377",
+    "expect": {
+     "matches": true,
+     "kind": "spend",
+     "amountMinor": 32000,
+     "balanceMinor": 793000,
+     "party": "CITY PHARMA",
+     "reference": "884377"
+    }
+   },
+   {
+    "body": "Your A/C 5512***88 credited Tk 9,000.00 by transfer on 22-Dec-26. Avl Bal Tk 16,930.00",
+    "expect": {
+     "matches": false,
+     "result": "unsure"
+    }
+   },
+   {
+    "body": "Your A/C 5512***88 debited Tk 99.00 at OTP SHOP on 22-Dec-26. Your OTP is 123456",
+    "expect": {
+     "matches": false,
+     "result": "ignore"
+    }
+   }
+  ],
+  "proving": {
+   "note": "a taught layout books at once only after three messages in a row agree with the balance",
+   "agreedInARow": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "state": [
+    "asks",
+    "asks",
+    "asks",
+    "books"
+   ]
+  }
+ }
+}

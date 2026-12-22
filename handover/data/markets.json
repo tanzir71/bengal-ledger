@@ -1,0 +1,903 @@
+{
+ "note": "Made-up messages for market packs. No real name, number or reference. Layout shapes follow public samples named in NOTICE.md. Amounts ending in Minor are in the smallest unit of that currency.",
+ "markets": [
+  {
+   "id": "bd",
+   "country": "Bangladesh",
+   "currency": "BDT",
+   "signs": [
+    "BDT",
+    "Tk",
+    "Tk.",
+    "৳"
+   ],
+   "show": "৳",
+   "grouping": "lakh",
+   "yearStartsMonth": 7,
+   "trust": "tested",
+   "summary": "bKash, Nagad, Pathao Pay and 5 banks",
+   "providers": [
+    {
+     "name": "bKash",
+     "type": "wallet",
+     "senders": [
+      "bKash",
+      "16247"
+     ]
+    },
+    {
+     "name": "Nagad",
+     "type": "wallet",
+     "senders": [
+      "Nagad",
+      "16167"
+     ]
+    },
+    {
+     "name": "DBBL",
+     "type": "bank",
+     "senders": [
+      "DBBL",
+      "16216",
+      "NexusPay"
+     ]
+    },
+    {
+     "name": "EBL",
+     "type": "bank",
+     "senders": [
+      "EBL",
+      "16230"
+     ]
+    },
+    {
+     "name": "City Bank and AMEX",
+     "type": "bank",
+     "senders": [
+      "CityBank",
+      "16234",
+      "AMEX"
+     ]
+    },
+    {
+     "name": "Al-Arafah",
+     "type": "bank",
+     "senders": [
+      "AIBL",
+      "16268"
+     ]
+    },
+    {
+     "name": "Midland",
+     "type": "bank",
+     "senders": [
+      "Midland",
+      "MDB"
+     ]
+    },
+    {
+     "name": "Pathao Pay",
+     "type": "wallet",
+     "senders": [
+      "PathaoPay"
+     ]
+    }
+   ],
+   "leftOut": [
+    "Cash you spend leaves no message.",
+    "Card payments in dollars are kept in dollars and stay out of your totals."
+   ]
+  },
+  {
+   "id": "in",
+   "country": "India",
+   "currency": "INR",
+   "signs": [
+    "INR",
+    "Rs",
+    "Rs.",
+    "₹"
+   ],
+   "show": "₹",
+   "grouping": "lakh",
+   "yearStartsMonth": 4,
+   "trust": "proving",
+   "summary": "Bank and UPI alerts from 3 banks",
+   "senderRule": "Take the six letters after the first hyphen as the sender. Accept the endings -S and -T. Ignore -P and -G.",
+   "providers": [
+    {
+     "name": "HDFC Bank",
+     "type": "bank",
+     "senders": [
+      "HDFCBK"
+     ]
+    },
+    {
+     "name": "State Bank of India",
+     "type": "bank",
+     "senders": [
+      "SBIUPI",
+      "SBIINB"
+     ]
+    },
+    {
+     "name": "Axis Bank",
+     "type": "bank",
+     "senders": [
+      "AXISBK"
+     ]
+    }
+   ],
+   "leftOut": [
+    "Many UPI messages print no balance, so the app cannot check them.",
+    "From January 2027 a bank need not send an SMS for a payment of 500 rupees or less.",
+    "UPI Lite sends one summary a day, not one message per payment."
+   ]
+  },
+  {
+   "id": "pk",
+   "country": "Pakistan",
+   "currency": "PKR",
+   "signs": [
+    "PKR",
+    "Rs",
+    "Rs."
+   ],
+   "show": "Rs",
+   "grouping": "lakh",
+   "yearStartsMonth": 7,
+   "trust": "learning",
+   "summary": "Learning. It asks before it counts",
+   "providers": [],
+   "leftOut": [
+    "Payments made inside a bank or wallet app may send a notification and no SMS."
+   ]
+  },
+  {
+   "id": "ph",
+   "country": "Philippines",
+   "currency": "PHP",
+   "signs": [
+    "PHP",
+    "P",
+    "₱"
+   ],
+   "show": "₱",
+   "grouping": "thousand",
+   "yearStartsMonth": 1,
+   "trust": "learning",
+   "summary": "Learning. It asks before it counts",
+   "providers": [],
+   "leftOut": [
+    "GCash sends no SMS for money you send. Money you receive still has one.",
+    "A message in the GCash thread may not be from GCash. The app checks the balance, not the sender."
+   ]
+  },
+  {
+   "id": "ke",
+   "country": "Kenya",
+   "currency": "KES",
+   "signs": [
+    "KES",
+    "Ksh",
+    "KSh",
+    "Kshs."
+   ],
+   "show": "KSh",
+   "grouping": "thousand",
+   "yearStartsMonth": 1,
+   "trust": "proving",
+   "summary": "M-PESA, Airtel Money and 3 banks",
+   "providers": [
+    {
+     "name": "M-PESA",
+     "type": "wallet",
+     "senders": [
+      "MPESA"
+     ]
+    },
+    {
+     "name": "Airtel Money",
+     "type": "wallet",
+     "senders": [
+      "AirtelMoney"
+     ]
+    },
+    {
+     "name": "KCB",
+     "type": "bank",
+     "senders": [
+      "KCB"
+     ]
+    },
+    {
+     "name": "Equity Bank",
+     "type": "bank",
+     "senders": [
+      "EQUITYBANK",
+      "Equity Bank"
+     ]
+    },
+    {
+     "name": "Co-operative Bank",
+     "type": "bank",
+     "senders": [
+      "CoopBank"
+     ]
+    }
+   ],
+   "leftOut": [
+    "M-PESA prints your balance in almost every message, so a gap shows at once.",
+    "Fuliza is kept as money you owe, and M-Shwari as money put away.",
+    "A bank card payment may send no SMS. Add it by hand or bring in a statement."
+   ]
+  },
+  {
+   "id": "ng",
+   "country": "Nigeria",
+   "currency": "NGN",
+   "signs": [
+    "NGN",
+    "N",
+    "₦"
+   ],
+   "show": "₦",
+   "grouping": "thousand",
+   "yearStartsMonth": 1,
+   "trust": "proving",
+   "summary": "GTBank, Zenith, Moniepoint and OPay",
+   "providers": [
+    {
+     "name": "GTBank",
+     "type": "bank",
+     "senders": [
+      "GTBank"
+     ]
+    },
+    {
+     "name": "Zenith Bank",
+     "type": "bank",
+     "senders": [
+      "ZENITHBANK"
+     ]
+    },
+    {
+     "name": "Moniepoint",
+     "type": "bank",
+     "senders": [
+      "Moniepoint"
+     ]
+    },
+    {
+     "name": "OPay",
+     "type": "wallet",
+     "senders": [
+      "OPay"
+     ]
+    }
+   ],
+   "leftOut": [
+    "Banks charge for each SMS alert, and some people have moved to email. Those payments leave no SMS.",
+    "A transfer fee often arrives as its own message. The app joins it to the transfer."
+   ]
+  },
+  {
+   "id": "za",
+   "country": "South Africa",
+   "currency": "ZAR",
+   "signs": [
+    "ZAR",
+    "R"
+   ],
+   "show": "R",
+   "grouping": "thousand",
+   "yearStartsMonth": 3,
+   "trust": "proving",
+   "summary": "FNB, Absa and Capitec",
+   "providers": [
+    {
+     "name": "FNB",
+     "type": "bank",
+     "senders": [
+      "FNB"
+     ]
+    },
+    {
+     "name": "Absa",
+     "type": "bank",
+     "senders": [
+      "Absa"
+     ]
+    },
+    {
+     "name": "Capitec",
+     "type": "bank",
+     "senders": [
+      "Capitec"
+     ]
+    }
+   ],
+   "leftOut": [
+    "Banks charge for SMS and send app notices for free, so some payments leave no SMS.",
+    "The balance in a message is the available balance, and a card payment is held before it clears."
+   ]
+  }
+ ],
+ "samples": [
+  {
+   "market": "ke",
+   "provider": "M-PESA",
+   "sender": "MPESA",
+   "body": "UL23ST34UV Confirmed. Reversal of transaction UL16MN78OP has been successfully reversed  on 23/12/26 at 8:00 PM and Ksh1,500.00 is credited to your M-PESA account. New M-PESA account balance is Ksh10,348.50.",
+   "expect": {
+    "result": "money",
+    "kind": "refund",
+    "direction": "in",
+    "amountMinor": 150000,
+    "balanceMinor": 1034850,
+    "reverses": "UL16MN78OP"
+   }
+  },
+  {
+   "market": "ke",
+   "provider": "M-PESA",
+   "sender": "MPESA",
+   "body": "UL23WX56YZ Confirmed. On 23/12/26 at 2:30 PM Give Ksh2,000.00 cash to CITY AGENT New M-PESA balance is Ksh12,348.50.",
+   "expect": {
+    "result": "money",
+    "kind": "move",
+    "direction": "in",
+    "from": "Cash",
+    "amountMinor": 200000,
+    "balanceMinor": 1234850
+   }
+  },
+  {
+   "market": "ke",
+   "provider": "M-PESA",
+   "sender": "MPESA",
+   "body": "UL23AB78CD Confirmed.You have received Ksh200.00 from JANE DOE 0733***222 on 23/12/26 at 8:40 AM New Pochi balance is Ksh1,200.00.",
+   "expect": {
+    "result": "money",
+    "kind": "income",
+    "direction": "in",
+    "amountMinor": 20000,
+    "balanceMinor": 120000,
+    "account": "Pochi",
+    "purse": "work",
+    "note": "Pochi is its own account with its own balance"
+   }
+  },
+  {
+   "market": "ke",
+   "provider": "Airtel Money",
+   "sender": "AirtelMoney",
+   "body": "TID:AM12345678. Received Ksh 100 from JOHN DOE 254700000000 on 14/11/26 03:00 PM. Bal:Ksh 220.0 Sender TID:AM87654321.",
+   "expect": {
+    "result": "money",
+    "kind": "income",
+    "direction": "in",
+    "amountMinor": 10000,
+    "balanceMinor": 22000
+   }
+  },
+  {
+   "market": "ke",
+   "provider": "KCB",
+   "sender": "KCB",
+   "body": "Dear Customer, your acc 0000000000 has been debited KES 8,000.00 Pesalink Outgoing at HEAD OFFICE at 10:12:30 on 06 NOV 2026.",
+   "expect": {
+    "result": "unsure",
+    "ask": "what for",
+    "direction": "out",
+    "amountMinor": 800000,
+    "balanceMinor": null
+   }
+  },
+  {
+   "market": "in",
+   "provider": "HDFC Bank",
+   "sender": "AX-HDFCBK-S",
+   "body": "Rs.1,372.00 credited to A/c XX1234 on 27-04-2026 17:13. Avl Bal: Rs.12,450.00",
+   "expect": {
+    "result": "unsure",
+    "ask": "what for",
+    "direction": "in",
+    "amountMinor": 137200,
+    "balanceMinor": 1245000
+   }
+  },
+  {
+   "market": "in",
+   "provider": "State Bank of India",
+   "sender": "JK-SBIUPI-S",
+   "body": "A/C X6299 debited by 356.00 on date 26Apr26 trf to GREEN MART Refno 611234567890",
+   "expect": {
+    "result": "money",
+    "kind": "spend",
+    "direction": "out",
+    "amountMinor": 35600,
+    "balanceMinor": null,
+    "party": "GREEN MART",
+    "reference": "611234567890",
+    "note": "no currency sign and no balance: this layout is known for this sender only"
+   }
+  },
+  {
+   "market": "in",
+   "provider": "HDFC Bank",
+   "sender": "VM-HDFCBK-T",
+   "body": "Rs.450.00 debited from A/c XX1234 on 15-APR for UPI/610987654321-FRESH BASKET",
+   "expect": {
+    "result": "money",
+    "kind": "spend",
+    "direction": "out",
+    "amountMinor": 45000,
+    "balanceMinor": null,
+    "party": "FRESH BASKET",
+    "reference": "610987654321",
+    "note": "the suffix -T is accepted as well as -S; the year comes from the time the SMS arrived"
+   }
+  },
+  {
+   "market": "in",
+   "provider": "Axis Bank",
+   "sender": "AD-AXISBK-S",
+   "body": "INR 120 spent on UPI to CITY CABS ref 610555444333 on 15-Apr",
+   "expect": {
+    "result": "money",
+    "kind": "spend",
+    "direction": "out",
+    "amountMinor": 12000,
+    "balanceMinor": null,
+    "party": "CITY CABS",
+    "reference": "610555444333"
+   }
+  },
+  {
+   "market": "in",
+   "provider": "HDFC Bank",
+   "sender": "AX-HDFCBK-S",
+   "body": "Your account balance is Rs.500. Maintain minimum balance.",
+   "expect": {
+    "result": "ignore",
+    "why": "nothing moved"
+   }
+  },
+  {
+   "market": "in",
+   "provider": "HDFC Bank",
+   "sender": "AX-HDFCBK-S",
+   "body": "Your OTP for UPI transaction is 123456. Do not share. Amount: Rs.500",
+   "expect": {
+    "result": "ignore",
+    "why": "a code"
+   }
+  },
+  {
+   "market": "in",
+   "provider": "Airtel",
+   "sender": "AP-AIRTEL-P",
+   "body": "Recharge with Rs.299 and get 2GB a day. Offer ends tonight.",
+   "expect": {
+    "result": "ignore",
+    "why": "the suffix -P marks an advert"
+   }
+  },
+  {
+   "market": "in",
+   "provider": null,
+   "sender": "+919000000000",
+   "body": "Hey, I paid you Rs 500 for dinner",
+   "expect": {
+    "result": "ignore",
+    "why": "a person wrote it"
+   }
+  },
+  {
+   "market": "ng",
+   "provider": "GTBank",
+   "sender": "GTBank",
+   "body": "Acct:******4321\nAmt:NGN15,000.00 DR\nDesc:OUTWARD TRANSFER TO OPAY - JOHN DOE\nBal:NGN20,000.00\nDate:2026-08-23 9:36AM",
+   "expect": {
+    "result": "unsure",
+    "ask": "what for",
+    "direction": "out",
+    "amountMinor": 1500000,
+    "balanceMinor": 2000000,
+    "party": "JOHN DOE"
+   }
+  },
+  {
+   "market": "ng",
+   "provider": "GTBank",
+   "sender": "GTBank",
+   "body": "Acct:******4321\nAmt:NGN25.00 DR\nDesc:Commission on NIP Transfer\nBal:NGN19,975.00\nDate:2026-08-23 9:36AM",
+   "expect": {
+    "result": "money",
+    "kind": "charge",
+    "direction": "out",
+    "amountMinor": 2500,
+    "balanceMinor": 1997500,
+    "joins": "the transfer just before it on the same account",
+    "note": "a charge that arrives as its own message becomes the fee of that transfer, not a purchase"
+   }
+  },
+  {
+   "market": "ng",
+   "provider": "GTBank",
+   "sender": "GTBank",
+   "body": "Acct:******4321\nAmt:NGN1,000.00 CR\nDesc:VIA GTWORLD OWN ACCOUNT TRANSFER\nBal:NGN40,000.00\nDate:2026-08-22 3:46PM",
+   "expect": {
+    "result": "unsure",
+    "ask": "same money?",
+    "direction": "in",
+    "amountMinor": 100000,
+    "balanceMinor": 4000000
+   }
+  },
+  {
+   "market": "ng",
+   "provider": "Moniepoint",
+   "sender": "Moniepoint",
+   "body": "CREDIT ALERT\nAcc: 512****904 (Personal)\nAmt: NGN1,000.00\nBal: NGN5,000.00\nDate: 15/01/26\nTime: 03:09 PM\nDesc: Transfer from JANE DOE",
+   "expect": {
+    "result": "money",
+    "kind": "income",
+    "direction": "in",
+    "amountMinor": 100000,
+    "balanceMinor": 500000,
+    "party": "JANE DOE"
+   }
+  },
+  {
+   "market": "ng",
+   "provider": "Zenith Bank",
+   "sender": "ZENITHBANK",
+   "body": "Acct:421****577\nDT:09/06/2026 03:23:17 PM\nPOS PURCHASE GREEN MART\nDR Amt:650.00\nBal:289.69\nDial *966# for quick airtime/Data purchase",
+   "expect": {
+    "result": "money",
+    "kind": "spend",
+    "direction": "out",
+    "amountMinor": 65000,
+    "balanceMinor": 28969,
+    "party": "GREEN MART",
+    "note": "no currency sign: known for this sender only"
+   }
+  },
+  {
+   "market": "ng",
+   "provider": "OPay",
+   "sender": "OPay",
+   "body": "Dear OPay user, N2,300.00 has been debited for Card Payment via POS on 14-May-2026 19:28.",
+   "expect": {
+    "result": "unsure",
+    "ask": "who or where",
+    "direction": "out",
+    "amountMinor": 230000,
+    "balanceMinor": null
+   }
+  },
+  {
+   "market": "za",
+   "provider": "FNB",
+   "sender": "FNB",
+   "body": "FNB :-) R682.26 reserved for purchase @ GREEN MART from FNB card a/c..123456 using card..7890. Avail R51276.  2Apr 11:28",
+   "expect": {
+    "result": "money",
+    "kind": "spend",
+    "direction": "out",
+    "amountMinor": 68226,
+    "balanceMinor": 5127600,
+    "balanceStepMinor": 100,
+    "party": "GREEN MART",
+    "note": "the balance is rounded to whole rand, so a gap smaller than 1.00 is not a gap; the year comes from the time the SMS arrived"
+   }
+  },
+  {
+   "market": "za",
+   "provider": "Capitec",
+   "sender": "Capitec",
+   "body": "Capitec: Payment - R1,000.00 from SAVINGS ACCOUNT; Ref RENT; Avail R 5,230.00; 5-Sep",
+   "expect": {
+    "result": "money",
+    "kind": "spend",
+    "direction": "out",
+    "amountMinor": 100000,
+    "balanceMinor": 523000,
+    "party": "RENT"
+   }
+  },
+  {
+   "market": "za",
+   "provider": "Absa",
+   "sender": "Absa",
+   "body": "Absa: CHEQ1234, Wthdr, 12/05/26 MAIN ROAD - ATM WITHDRAWAL, R-100.00, Available R1,229.14. Help 0860000000; USERCODE",
+   "expect": {
+    "result": "money",
+    "kind": "move",
+    "direction": "out",
+    "to": "Cash",
+    "amountMinor": 10000,
+    "balanceMinor": 122914
+   }
+  },
+  {
+   "market": "za",
+   "provider": "FNB",
+   "sender": "FNB",
+   "body": "FNB :-) REVERSAL of R268.17 for goods purchased from FNB card a/c..123456 using card..7890.  4May 18:02",
+   "expect": {
+    "result": "money",
+    "kind": "refund",
+    "direction": "in",
+    "amountMinor": 26817,
+    "balanceMinor": null
+   }
+  },
+  {
+   "market": "pk",
+   "provider": "Easypaisa",
+   "sender": "Easypaisa",
+   "body": "[22-12-2026] Received Rs.2,500 from JOHN DOE 0300***4567. Trx ID 12345678901.",
+   "expect": {
+    "result": "unsure",
+    "ask": "is this right?",
+    "direction": "in",
+    "amountMinor": 250000,
+    "balanceMinor": null
+   }
+  },
+  {
+   "market": "ph",
+   "provider": "GCash",
+   "sender": "GCash",
+   "body": "You have received P500.00 GCash from JUAN D. w/ MSG - lunch. Your new balance is P1,250.00 12-22-26 10:15AM. Ref no. 1234567890123",
+   "expect": {
+    "result": "unsure",
+    "ask": "is this right?",
+    "direction": "in",
+    "amountMinor": 50000,
+    "balanceMinor": 125000
+   }
+  }
+ ],
+ "kenyaWeek": {
+  "note": "One made-up week of M-PESA. Load opening, then read the messages in order.",
+  "now": "2026-12-22T09:30:00+03:00",
+  "opening": {
+   "M-PESA": 125000,
+   "M-Shwari": 100000,
+   "Cash": 50000,
+   "at": "2026-12-14T00:00:00+03:00"
+  },
+  "accounts": {
+   "M-PESA": "wallet",
+   "M-Shwari": "savings",
+   "Fuliza": "credit",
+   "Cash": "cash"
+  },
+  "messages": [
+   {
+    "sender": "MPESA",
+    "at": "2026-12-14T08:05:00+03:00",
+    "body": "UL14AB12CD Confirmed.You have received Ksh12,000.00 from JOHN DOE 0722***111 on 14/12/26 at 8:05 AM  New M-PESA balance is Ksh13,250.00.",
+    "expect": {
+     "result": "money",
+     "kind": "income",
+     "direction": "in",
+     "amountMinor": 1200000,
+     "feeMinor": 0,
+     "balanceMinor": 1325000,
+     "party": "JOHN DOE 0722***111",
+     "reference": "UL14AB12CD"
+    }
+   },
+   {
+    "sender": "MPESA",
+    "at": "2026-12-14T09:15:00+03:00",
+    "body": "UL14EF34GH Confirmed. Ksh6,500.00 sent to SUNRISE APARTMENTS for account A12 on 14/12/26 at 9:15 AM New M-PESA balance is Ksh6,727.00. Transaction cost, Ksh23.00.Amount you can transact within the day is 493,500.00.",
+    "expect": {
+     "result": "money",
+     "kind": "spend",
+     "direction": "out",
+     "amountMinor": 650000,
+     "feeMinor": 2300,
+     "balanceMinor": 672700,
+     "party": "SUNRISE APARTMENTS",
+     "reference": "UL14EF34GH",
+     "trap": "the daily limit at the end is not a balance"
+    }
+   },
+   {
+    "sender": "MPESA",
+    "at": "2026-12-15T13:45:00+03:00",
+    "body": "UL15IJ56KL Confirmed. Ksh350.00 paid to MAMA MBOGA GROCERS. on 15/12/26 at 1:45 PM.New M-PESA balance is Ksh6,377.00. Transaction cost, Ksh0.00. Amount you can transact within the day is 499,650.00.",
+    "expect": {
+     "result": "money",
+     "kind": "spend",
+     "direction": "out",
+     "amountMinor": 35000,
+     "feeMinor": 0,
+     "balanceMinor": 637700,
+     "party": "MAMA MBOGA GROCERS",
+     "reference": "UL15IJ56KL"
+    }
+   },
+   {
+    "sender": "MPESA",
+    "at": "2026-12-16T10:02:00+03:00",
+    "body": "UL16MN78OP Confirmed. Ksh1,500.00 sent to JANE DOE 0733***222 on 16/12/26 at 10:02 AM. New M-PESA balance is Ksh4,862.00. Transaction cost, Ksh15.00. Amount you can transact within the day is 498,500.00.",
+    "expect": {
+     "result": "money",
+     "kind": "spend",
+     "direction": "out",
+     "amountMinor": 150000,
+     "feeMinor": 1500,
+     "balanceMinor": 486200,
+     "party": "JANE DOE 0733***222",
+     "reference": "UL16MN78OP"
+    }
+   },
+   {
+    "sender": "MPESA",
+    "at": "2026-12-17T17:10:00+03:00",
+    "body": "UL17QR90ST Confirmed.on 17/12/26 at 5:10 PMWithdraw Ksh2,000.00 from 123456 - CITY AGENT New M-PESA balance is Ksh2,833.00. Transaction cost, Ksh29.00.",
+    "expect": {
+     "result": "money",
+     "kind": "move",
+     "direction": "out",
+     "to": "Cash",
+     "amountMinor": 200000,
+     "feeMinor": 2900,
+     "balanceMinor": 283300,
+     "party": "CITY AGENT",
+     "reference": "UL17QR90ST"
+    }
+   },
+   {
+    "sender": "MPESA",
+    "at": "2026-12-18T19:00:00+03:00",
+    "body": "UL18UV12WX confirmed.You bought Ksh100.00 of airtime on 18/12/26 at 7:00 PM.New M-PESA balance is Ksh2,733.00. Transaction cost, Ksh0.00.",
+    "expect": {
+     "result": "money",
+     "kind": "spend",
+     "direction": "out",
+     "amountMinor": 10000,
+     "feeMinor": 0,
+     "balanceMinor": 273300,
+     "party": "Airtime",
+     "category": "Phone",
+     "reference": "UL18UV12WX"
+    }
+   },
+   {
+    "sender": "MPESA",
+    "at": "2026-12-19T16:00:00+03:00",
+    "body": "UL19YZ34AB Confirmed.Ksh500.00 transferred to M-Shwari account on 19/12/26 at 4:00 PM. M-PESA balance is Ksh2,233.00 .New M-Shwari saving account balance is Ksh1,500.00. Transaction cost Ksh.0.00",
+    "expect": {
+     "result": "money",
+     "kind": "saving",
+     "direction": "out",
+     "to": "M-Shwari",
+     "amountMinor": 50000,
+     "feeMinor": 0,
+     "balanceMinor": 223300,
+     "toBalanceMinor": 150000,
+     "reference": "UL19YZ34AB"
+    }
+   },
+   {
+    "sender": "MPESA",
+    "at": "2026-12-20T11:30:00+03:00",
+    "body": "UL20CD56EF Confirmed. Ksh1,800.00 sent to KPLC PREPAID for account 0000000 on 20/12/26 at 11:30 AM New M-PESA balance is Ksh418.00. Transaction cost, Ksh15.00.Amount you can transact within the day is 498,200.00.",
+    "expect": {
+     "result": "money",
+     "kind": "spend",
+     "direction": "out",
+     "amountMinor": 180000,
+     "feeMinor": 1500,
+     "balanceMinor": 41800,
+     "party": "KPLC PREPAID",
+     "category": "Bills",
+     "reference": "UL20CD56EF"
+    }
+   },
+   {
+    "sender": "MPESA",
+    "at": "2026-12-21T09:00:00+03:00",
+    "body": "Failed. Insufficient funds in your M-PESA account to send Ksh10,000.00. Your M-PESA balance is Ksh418.00.",
+    "expect": {
+     "result": "ignore",
+     "why": "nothing moved"
+    }
+   },
+   {
+    "sender": "MPESA",
+    "at": "2026-12-21T18:20:00+03:00",
+    "body": "UL21GH78IJ Confirmed. Ksh568.00 paid to CORNER BUTCHERY. on 21/12/26 at 6:20 PM.New M-PESA balance is Ksh0.00. Transaction cost, Ksh0.00. Amount you can transact within the day is 499,432.00.",
+    "expect": {
+     "result": "money",
+     "kind": "spend",
+     "direction": "out",
+     "amountMinor": 56800,
+     "feeMinor": 0,
+     "balanceMinor": 0,
+     "party": "CORNER BUTCHERY",
+     "reference": "UL21GH78IJ"
+    }
+   },
+   {
+    "sender": "MPESA",
+    "at": "2026-12-21T18:20:00+03:00",
+    "body": "UL21GH78IJ Confirmed. Fuliza M-PESA amount is Ksh 150.00. Access Fee charged Ksh 1.50. Total Fuliza M-PESA outstanding amount is Ksh 151.50 due on 20/01/27. To check daily charges, Dial *234*0#OK Select Query Charges",
+    "expect": {
+     "result": "money",
+     "kind": "borrowed",
+     "direction": "in",
+     "from": "Fuliza",
+     "amountMinor": 15000,
+     "feeMinor": 150,
+     "owedMinor": 15150,
+     "dueOn": "2027-01-20",
+     "reference": "UL21GH78IJ",
+     "note": "same code as the payment it helped to pay. It is a second entry on the same payment, not a second payment. The fee is spending under Charges and is added to what is owed."
+    }
+   },
+   {
+    "sender": "MPESA",
+    "at": "2026-12-22T08:40:00+03:00",
+    "body": "UL22KL90MN Confirmed.You have received Ksh9,000.00 from JOHN DOE 0722***111 on 22/12/26 at 8:40 AM  New M-PESA balance is Ksh9,000.00.",
+    "expect": {
+     "result": "money",
+     "kind": "income",
+     "direction": "in",
+     "amountMinor": 900000,
+     "feeMinor": 0,
+     "balanceMinor": 900000,
+     "party": "JOHN DOE 0722***111",
+     "reference": "UL22KL90MN"
+    }
+   },
+   {
+    "sender": "MPESA",
+    "at": "2026-12-22T08:40:00+03:00",
+    "body": "UL22OP12QR Confirmed. Ksh 151.50 from your M-PESA has been used to fully pay your outstanding Fuliza M-PESA. Available Fuliza M-PESA limit is Ksh 2,000.00. M-PESA balance is Ksh8,848.50.",
+    "expect": {
+     "result": "money",
+     "kind": "repaid",
+     "direction": "out",
+     "to": "Fuliza",
+     "amountMinor": 15150,
+     "feeMinor": 0,
+     "balanceMinor": 884850,
+     "owedMinor": 0,
+     "reference": "UL22OP12QR"
+    }
+   }
+  ],
+  "expect": {
+   "balancesMinor": {
+    "M-PESA": 884850,
+    "M-Shwari": 150000,
+    "Cash": 250000
+   },
+   "totalBalanceMinor": 1134850,
+   "putAwayMinor": 150000,
+   "youOweMinor": 0,
+   "openingTotalMinor": 175000,
+   "changeMinor": 959850,
+   "inMinor": 2100000,
+   "spentMinor": 1090150,
+   "chargesMinor": 8350,
+   "movedMinor": 200000,
+   "savedMinor": 50000,
+   "borrowedMinor": 15000,
+   "repaidMinor": 15150,
+   "entries": 12,
+   "openGaps": 0,
+   "ignored": 1,
+   "statementCloses": "openingTotal + in - spent - saved = totalBalance (borrowed and repaid cancel out)"
+  }
+ }
+}
