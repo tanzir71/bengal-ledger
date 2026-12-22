@@ -125,13 +125,15 @@ class LedgerStore extends ChangeNotifier {
   /// packs. Null before the ledger is open.
   InboxSyncService? get sync {
     final r = _repos;
-    if (r == null) return null;
-    return InboxSyncService(
-      repos: r,
-      inboxSource: _inboxSource,
-      reader: MessageReader(primaryPack: _primaryPack, activePacks: _activePacks),
-    );
+    return r == null ? null : _syncOn(r);
   }
+
+  InboxSyncService _syncOn(LedgerRepositories r) => InboxSyncService(
+        repos: r,
+        inboxSource: _inboxSource,
+        reader:
+            MessageReader(primaryPack: _primaryPack, activePacks: _activePacks),
+      );
   List<Person> get people => _people;
   List<Plan> get plans => _plans;
   List<BalanceCheck> get checks => _checks;
@@ -191,7 +193,26 @@ class LedgerStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> reload() async {
+  /// Reloads that have started and not ended. [disposeStore] waits for them,
+  /// so that none finds the database closed under it.
+  final Set<Future<void>> _reloadsOnTheirWay = {};
+  int _reloadsDone = 0;
+
+  /// How many reloads have ended, and whether one is on its way. A test
+  /// waits on these, not on the clock, for a tap to finish its work.
+  int get reloadsDone => _reloadsDone;
+  bool get reloading => _reloadsOnTheirWay.isNotEmpty;
+
+  Future<void> reload() {
+    final run = _reload();
+    _reloadsOnTheirWay.add(run);
+    return run.whenComplete(() {
+      _reloadsOnTheirWay.remove(run);
+      _reloadsDone++;
+    });
+  }
+
+  Future<void> _reload() async {
     final r = _repos;
     if (r == null) return;
 
@@ -270,7 +291,9 @@ class LedgerStore extends ChangeNotifier {
 
     final waiting = [..._reviewMessages, ..._notConfirmedMessages];
     _storedReadings =
-        waiting.isEmpty ? const {} : await sync!.readAllStored(waiting);
+        // On the repositories this reload began with: the store may have
+        // let go of its own while this was on its way.
+        waiting.isEmpty ? const {} : await _syncOn(r).readAllStored(waiting);
     _reviewItems = [
       for (final m in _reviewMessages)
         ReviewItem.forMessage(
@@ -1268,6 +1291,12 @@ class LedgerStore extends ChangeNotifier {
     final ldb = _ldb;
     _ldb = null;
     _repos = null;
+    // One that has already started still reads: it ends first. What it
+    // throws is for whoever asked for it, not for the one who closes.
+    await Future.wait([
+      for (final run in _reloadsOnTheirWay.toList())
+        run.then<void>((_) {}, onError: (Object _) {}),
+    ]);
     await ldb?.close();
   }
 }

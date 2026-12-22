@@ -15,6 +15,7 @@ import 'package:bengal_ledger/screens/coming_up_screen.dart';
 import 'package:bengal_ledger/screens/people_screen.dart';
 import 'package:bengal_ledger/screens/person_screen.dart';
 import 'package:bengal_ledger/widgets/parts.dart';
+import 'support/settle.dart';
 
 Future<LedgerStore> _openDemoStore(WidgetTester tester) async {
   final store = LedgerStore();
@@ -471,8 +472,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Name this number'), findsOneWidget);
       await tester.enterText(find.byType(TextFormField), 'Tailor');
-      await tester.tap(find.text('Save'));
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+      await tapAndSettle(tester, store, find.text('Save'));
       await tester.pumpAndSettle();
       expect(find.text('Tailor'), findsOneWidget);
       expect(find.text('01612****66'), findsNothing);
@@ -561,8 +561,7 @@ void main() {
       await tester.tap(find.widgetWithText(LedgerButton, 'Paid back'));
       await tester.pumpAndSettle();
       expect(find.text('Nadia paid you back'), findsOneWidget);
-      await tester.tap(find.text('Save'));
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+      await tapAndSettle(tester, store, find.text('Save'));
       await tester.pumpAndSettle();
       expect(store.entries.length, before + 1);
       final back = store.entries.firstWhere(
@@ -649,9 +648,10 @@ void main() {
       await tester.tap(find.byTooltip('Add a payment'));
       expect(added, 1);
 
+      var reloadsSeen = store.reloadsDone;
       Future<void> settle() async {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
-        await tester.pumpAndSettle();
+        await untilReloaded(tester, store, since: reloadsSeen);
+        reloadsSeen = store.reloadsDone;
       }
 
       // Hold to pause: the rent is not counted, and waits under "Paused".
@@ -734,8 +734,7 @@ void main() {
       final beforeEntries = store.entries.length;
       await tester.longPress(find.text('Daraz parcel'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Paid'));
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+      await tapAndSettle(tester, store, find.text('Paid'));
       await tester.pumpAndSettle();
       expect(store.entries.length, beforeEntries + 1);
       expect(find.text('Daraz parcel'), findsNothing);

@@ -12,6 +12,7 @@ import 'package:bengal_ledger/data/models.dart';
 import 'package:bengal_ledger/files/backup_service.dart';
 import 'package:bengal_ledger/screens/settings_screen.dart';
 import 'package:bengal_ledger/widgets/parts.dart';
+import 'support/settle.dart';
 
 Future<LedgerStore> _loadDemoStore() async {
   final raw = File('handover/data/demo-month.json').readAsStringSync();
@@ -397,12 +398,7 @@ void main() {
       expect(find.text('Put back'), findsNWidgets(3));
 
       // One goes back into the ledger.
-      await tester.tap(find.text('Put back').first);
-      for (var i = 0; i < 20 && store.deletedEntries.length != 2; i++) {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
-        await tester.pump();
-      }
-      await tester.pumpAndSettle();
+      await tapAndSettle(tester, store, find.text('Put back').first);
       expect(store.deletedEntries.length, 2);
       expect(store.entries.length, before - 2);
 
@@ -420,12 +416,7 @@ void main() {
 
       await tester.tap(find.text('Clear deleted'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Clear deleted').last);
-      for (var i = 0; i < 20 && store.deletedEntries.isNotEmpty; i++) {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
-        await tester.pump();
-      }
-      await tester.pumpAndSettle();
+      await tapAndSettle(tester, store, find.text('Clear deleted').last);
       expect(store.deletedEntries, isEmpty);
       expect(find.text('Nothing deleted'), findsOneWidget);
       // Gone for good: nothing is left to put back, in the store or in

@@ -15,6 +15,7 @@ import 'package:bengal_ledger/screens/review_screen.dart';
 import 'package:bengal_ledger/screens/sms_blocked_screen.dart';
 import 'package:bengal_ledger/screens/what_it_found_screen.dart';
 import 'package:bengal_ledger/widgets/parts.dart';
+import 'support/settle.dart';
 
 Future<LedgerStore> _openDemoStore(WidgetTester tester) async {
   final store = LedgerStore();
@@ -615,8 +616,7 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Save, 2 to go'));
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
+      await tapAndSettle(tester, store, find.text('Save, 2 to go'));
       await tester.pumpAndSettle();
 
       expect(store.reviewMessages.length, 2);
@@ -642,10 +642,11 @@ void main() {
         ));
         await tester.pumpAndSettle();
 
-        await tester.tap(
+        await tapAndSettle(
+          tester,
+          store,
           find.text(kind == 'parcel' ? 'Save parcel' : 'Save'),
         );
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
         await tester.pumpAndSettle();
 
         if (kind == 'parcel') {
@@ -674,8 +675,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byType(TextField).first, 'Chaldal Groceries');
-      await tester.tap(find.text('Save'));
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
+      await tapAndSettle(tester, store, find.text('Save'));
       await tester.pumpAndSettle();
 
       expect(find.text('Chaldal Groceries'), findsOneWidget);
@@ -713,8 +713,7 @@ void main() {
       expect(find.text('Split'), findsOneWidget);
       expect(find.text('Delete'), findsOneWidget);
 
-      await tester.tap(find.text('Delete'));
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
+      await tapAndSettle(tester, store, find.text('Delete'));
       await tester.pumpAndSettle();
 
       expect(store.entries.length, beforeCount - 1);
@@ -725,8 +724,7 @@ void main() {
         const Duration(seconds: 6),
       );
 
-      await tester.tap(find.text('Undo'));
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
+      await tapAndSettle(tester, store, find.text('Undo'));
       await tester.pumpAndSettle();
 
       expect(store.entries.length, beforeCount);
@@ -776,8 +774,7 @@ void main() {
       expect(find.text('The rest, 300.00, stays as Groceries'), findsOneWidget);
       await tester.tap(find.text('Health'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(LedgerButton, 'Split'));
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+      await tapAndSettle(tester, store, find.widgetWithText(LedgerButton, 'Split'));
       await tester.pumpAndSettle();
 
       // The parent stops counting, and its two parts add up to it exactly.

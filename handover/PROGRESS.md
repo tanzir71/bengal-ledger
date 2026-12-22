@@ -35,7 +35,7 @@ Next action: none for the agent. Every milestone is done. What is left is under
 | M15 Savings, credit, work | done | 553e051 | 96 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=96 (min=93); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` | Wired `savings` ("Put away") and `credit` ("You owe", including Fuliza shared-reference borrow + access fee + repayment) and `work`/`personal` purse accounts (`Pochi`) through `entryDeltaForAccount`, `InboxSyncService`, `LedgerStore` (`putAwayMinor`, `creditOwedMinor`), Home, Ledger, and Reports chips. `test/m15_savings_credit_work_test.dart` verifies every single key of `markets.json` `kenyaWeek.expect`, Fuliza 2 entries with shared reference `UL21GH78IJ`, purse chip identities (`All == no chips`, `Personal + Work == All`), and Screen 31 golden (`31_home_kenya.png`). |
 | M16 Worth a look | done | adca30a | 100 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=100 (min=96); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` | Built pure-Dart `lib/ledger/questions.dart` (`charge_higher` with all 4 conditions + usual fee formula, `paid_twice` within 10 min keeping both entries, `price_changed` after 3+ equal amounts, and provider message text builder containing only provider, refs, times, and amount), and Screen 30 (`question_screen.dart` covering Paid twice + Charge higher + Price changed siblings). `test/m16_worth_a_look_test.dart` verifies `cases.json` `chargeCheck`, `paidTwice`, `priceChange`, zero questions on demo month & Kenya week, tiered small-payment quiet rule, provider text isolation, and Screen 30 golden (`30_paid_twice.png`). |
 | M17 The year, and days covered | done | eaf91bd | 104 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=104 (min=100); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` | Built Screen 29 (`lib/screens/year_screen.dart` with fiscal year chips, single-column reconciled statement, "Balance on any date" screen `BalanceOnDateScreen`, tax disclaimer, Spreadsheet/PDF buttons), wired Year row from Trend and `daysCovered` onto Coming up (13) and Trend (21). `test/m17_year_days_covered_test.dart` verifies `demo-month.json` `expect.year` (rows add up to `closingMinor`), `expect.balanceOn` (`2026-09-30` & `2026-11-30`), `expect.daysCovered` (45 days), fiscal year starts for all 7 countries, 2-month vs 3-month days-covered threshold, and Screen 29 golden (`29_year.png`). |
-| M18 What this app can do, and release | done | | 192 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=192 (min=104); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` / `flutter build appbundle --release`: `Built build\app\outputs\bundle\release\app-release.aab (136.1MB)` | Screen 28 (`what_app_can_do_screen.dart`) reads the permission list and the signature through `lib/platform/proof_source.dart` each time it opens. `test/m18_proof_release_test.dart` uses the fake source: the screen lists what the fake returns, shows an unknown permission by its own name, says the app can use the internet only when `INTERNET` is in the list, and its counts equal the counters in `settings`. Goldens 24 to 31 are in `test/goldens/`. Version `2.1.0+5`. README, `docs/` and `play/listing.md` written as `07` says, with `RELEASED = False` and `PLAY_URL = ""`. No release was published: `android/key.properties` is absent, so the APK and the bundle are signed with the debug key. M18 was done by a second executor, which also checked M0 to M17 against the handover and changed a good deal. See "M18: what was found and changed" below. |
+| M18 What this app can do, and release | done | d9b916d | 192 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=192 (min=104); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` / `flutter build appbundle --release`: `Built build\app\outputs\bundle\release\app-release.aab (136.1MB)` | Screen 28 (`what_app_can_do_screen.dart`) reads the permission list and the signature through `lib/platform/proof_source.dart` each time it opens. `test/m18_proof_release_test.dart` uses the fake source: the screen lists what the fake returns, shows an unknown permission by its own name, says the app can use the internet only when `INTERNET` is in the list, and its counts equal the counters in `settings`. Goldens 24 to 31 are in `test/goldens/`. Version `2.1.0+5`. README, `docs/` and `play/listing.md` written as `07` says, with `RELEASED = False` and `PLAY_URL = ""`. No release was published: `android/key.properties` is absent, so the APK and the bundle are signed with the debug key. M18 was done by a second executor, which also checked M0 to M17 against the handover and changed a good deal. See "M18: what was found and changed" below. |
 
 ## M18: what was found and changed
 M18 was done by a second executor after the first ran out of usage. Before
@@ -77,6 +77,9 @@ and that is said below.
   same. `test/ingest_speed_test.dart` times the whole path, reader to
   database, for 20,000 made-up messages: 10.8 seconds alone and 15.6 seconds
   inside the gate, against the limit of 30.
+- The store waits for a reload that is on its way before it closes the
+  database, and that reload ends on the repositories it began with. Before,
+  closing the store in the middle of one threw `database_closed`.
 - No provider name, sender id or currency sign is left outside
   `lib/parsing/packs/`. Each pack carries its money word, wallet names and
   the country's name in Bangla. `test/pack_boundary_test.dart` checks it.
@@ -132,6 +135,18 @@ and that is said below.
   and an entry "লেখা". The ledger's own party names are translated when
   shown.
 
+### Tests that waited on the clock
+The first run of the gate after the push failed once in
+`test/m8_your_data_test.dart`, and two more runs failed in M8 and M4. Each
+test tapped a button, waited a fixed 150 to 300 ms of real time for the
+database, and then checked the screen. With every test file running at once
+that is sometimes too short. The taps that write now wait for the store's
+own reload to end (`test/support/settle.dart`, with `reloadsDone` and
+`reloading` on the store), and fail if it never comes. No assertion was
+changed. After the change every test passed in six runs in a row. The waits
+of 20 ms after a switch in Settings, and the helpers that poll a condition
+in M5, M7, the first run and Review, were left as they were.
+
 ### Analyzer
 `flutter analyze --no-fatal-infos` prints `46 issues found.` All 46 are the
 same notice, `deprecated_member_use`, one for each file that imports
@@ -176,8 +191,16 @@ went into files that already existed.
 - A phone. Nothing here was run on a device or an emulator. The Kotlin
   channels (the PDF, the proof source, the messages app) compile in the
   release build and are tested through fakes only.
-- `pwsh tool/verify.ps1 -AfterPush` is run after the push. Its line is in the
-  commit that adds this milestone's id.
+- `pwsh tool/verify.ps1 -AfterPush` on `d9b916d` failed at step 2 with the M8
+  timing failure above. `git status --porcelain` and
+  `git rev-list origin/main..HEAD` both printed nothing after that push. With
+  the waits fixed, the gate passed on the tree of the next commit, before it
+  was made: `VERIFY PASS: analyze=ok; tests=192 (min=192); apk=ok;
+  zipalign=ok; perms=[android.permission.READ_SMS,
+  android.permission.USE_BIOMETRIC,
+  bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION];
+  fixtures=ok; afterPush=skipped (no -AfterPush)`. `-AfterPush` on that commit
+  is not recorded here.
 
 ## Layouts and countries left out
 - No built-in layout fails a sample. `test/markets_test.dart` checks every
