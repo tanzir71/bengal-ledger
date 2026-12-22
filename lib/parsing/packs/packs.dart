@@ -1,7 +1,11 @@
 import '../models.dart';
 import 'bd/bd_pack.dart';
+import 'in/in_pack.dart';
+import 'ke/ke_pack.dart';
+import 'ng/ng_pack.dart';
+import 'za/za_pack.dart';
 
-/// Learning-mode pack descriptor for countries without layouts yet (upgraded in M11).
+/// Learning-mode pack descriptor for countries without built-in layouts yet.
 class LearningCountryPack extends CountryPack {
   @override
   final String id;
@@ -53,22 +57,10 @@ class LearningCountryPack extends CountryPack {
 /// Only files under `lib/parsing/packs/` may name providers, sender IDs, or currency signs.
 class PackRegistry {
   static final CountryPack bangladesh = BangladeshPack();
-
-  static final CountryPack india = LearningCountryPack(
-    id: 'in',
-    country: 'India',
-    currency: 'INR',
-    signs: const ['INR', 'Rs', 'Rs.', '₹'],
-    showSign: '₹',
-    grouping: 'lakh',
-    yearStartsMonth: 4,
-    summary: 'Learning. It asks before it counts',
-    leftOut: const [
-      'Many UPI messages print no balance, so the app cannot check them.',
-      'From January 2027 a bank need not send an SMS for a payment of 500 rupees or less.',
-      'UPI Lite sends one summary a day, not one message per payment.',
-    ],
-  );
+  static final CountryPack india = IndiaPack();
+  static final CountryPack kenya = KenyaPack();
+  static final CountryPack nigeria = NigeriaPack();
+  static final CountryPack southAfrica = SouthAfricaPack();
 
   static final CountryPack pakistan = LearningCountryPack(
     id: 'pk',
@@ -99,50 +91,7 @@ class PackRegistry {
     ],
   );
 
-  static final CountryPack kenya = LearningCountryPack(
-    id: 'ke',
-    country: 'Kenya',
-    currency: 'KES',
-    signs: const ['KES', 'Ksh', 'KSh', 'Kshs.'],
-    showSign: 'KSh',
-    grouping: 'thousand',
-    yearStartsMonth: 1,
-    summary: 'Learning. It asks before it counts',
-    leftOut: const [
-      'M-PESA prints your balance in almost every message, so a gap shows at once.',
-      'Fuliza is kept as money you owe, and M-Shwari as money put away.',
-      'A bank card payment may send no SMS. Add it by hand or bring in a statement.',
-    ],
-  );
-
-  static final CountryPack nigeria = LearningCountryPack(
-    id: 'ng',
-    country: 'Nigeria',
-    currency: 'NGN',
-    signs: const ['NGN', 'N', '₦'],
-    showSign: '₦',
-    grouping: 'thousand',
-    yearStartsMonth: 1,
-    summary: 'Learning. It asks before it counts',
-    leftOut: const [
-      'Some banks charge for SMS alerts, so smaller payments may not arrive as SMS.',
-    ],
-  );
-
-  static final CountryPack southAfrica = LearningCountryPack(
-    id: 'za',
-    country: 'South Africa',
-    currency: 'ZAR',
-    signs: const ['ZAR', 'R'],
-    showSign: 'R',
-    grouping: 'thousand',
-    yearStartsMonth: 3,
-    summary: 'Learning. It asks before it counts',
-    leftOut: const [
-      'Available balances are often rounded to whole rand.',
-    ],
-  );
-
+  /// All 7 countries sorted A to Z by country name.
   static List<CountryPack> get all => [
         bangladesh,
         india,

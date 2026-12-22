@@ -58,6 +58,8 @@ class Reading {
   final String? secondaryAccountType;
   final int? creditOwedMinor;
   final String? categoryHint;
+  final String? reverses;
+  final String? fromProvider;
   final List<TextSpanMark> marks;
 
   const Reading({
@@ -91,6 +93,8 @@ class Reading {
     this.secondaryAccountType,
     this.creditOwedMinor,
     this.categoryHint,
+    this.reverses,
+    this.fromProvider,
     this.marks = const [],
   });
 
@@ -125,6 +129,8 @@ class Reading {
         secondaryAccountType = null,
         creditOwedMinor = null,
         categoryHint = null,
+        reverses = null,
+        fromProvider = null,
         marks = const [];
 
   Reading copyWith({
@@ -159,6 +165,8 @@ class Reading {
     String? secondaryAccountType,
     int? creditOwedMinor,
     String? categoryHint,
+    String? reverses,
+    String? fromProvider,
     List<TextSpanMark>? marks,
   }) {
     return Reading(
@@ -192,6 +200,8 @@ class Reading {
       secondaryAccountType: secondaryAccountType ?? this.secondaryAccountType,
       creditOwedMinor: creditOwedMinor ?? this.creditOwedMinor,
       categoryHint: categoryHint ?? this.categoryHint,
+      reverses: reverses ?? this.reverses,
+      fromProvider: fromProvider ?? this.fromProvider,
       marks: marks ?? this.marks,
     );
   }

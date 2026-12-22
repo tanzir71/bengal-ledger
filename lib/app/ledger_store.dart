@@ -398,6 +398,22 @@ class LedgerStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> setPacks({
+    required CountryPack primary,
+    required List<CountryPack> active,
+  }) async {
+    _primaryPack = primary;
+    final list = <CountryPack>[primary];
+    for (final p in active) {
+      if (!list.any((x) => x.id == p.id)) list.add(p);
+    }
+    _activePacks = list;
+    await _repos?.settings.put('primary_pack', primary.id);
+    await _repos?.settings.put('selected_country', '${primary.country} (${primary.currency})');
+    await _repos?.settings.put('active_packs', _activePacks.map((p) => p.id).join(','));
+    notifyListeners();
+  }
+
   bool get hasWorkItems =>
       _accounts.any((a) => a.purse == Purse.work) ||
       _entries.any((e) => e.purse == Purse.work);

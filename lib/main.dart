@@ -20,6 +20,7 @@ import 'screens/review_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/statement_screen.dart';
+import 'screens/where_you_bank_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -113,6 +114,14 @@ class _BengalLedgerAppState extends State<BengalLedgerApp> {
             MaterialPageRoute<void>(
               builder: (_) => SettingsScreen(
                 store: _store,
+                onOpenCountry: () => _navKey.currentState?.push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => WhereYouBankScreen(
+                      store: _store,
+                      fromSettings: true,
+                    ),
+                  ),
+                ),
                 onOpenAccount: (Account acc) => _navKey.currentState?.push(
                   MaterialPageRoute<void>(
                     builder: (_) => AccountScreen(
