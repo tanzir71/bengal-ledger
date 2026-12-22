@@ -10,6 +10,7 @@ import '../ledger/totals.dart';
 import '../parsing/message_reader.dart';
 import '../parsing/models.dart';
 import '../parsing/packs/packs.dart';
+import '../parsing/template_reader.dart';
 import '../platform/inbox_source.dart';
 import '../platform/security_service.dart';
 import 'strings.dart';
@@ -42,6 +43,7 @@ class LedgerStore extends ChangeNotifier {
   List<BalanceCheck> _checks = const [];
   List<ComputedCheck> _computedChecks = const [];
   List<LedgerRule> _rules = const [];
+  List<StoredLayout> _layouts = const [];
   List<LedgerQuestion> _questions = const [];
   Map<int, Set<int>> _entryIdsByMessage = const {};
   Map<int, List<LedgerMessage>> _messagesByEntry = const {};
@@ -70,7 +72,27 @@ class LedgerStore extends ChangeNotifier {
   List<BalanceCheck> get checks => _checks;
   List<ComputedCheck> get computedChecks => _computedChecks;
   List<LedgerRule> get rules => _rules;
+  List<StoredLayout> get layouts => _layouts;
   List<LedgerQuestion> get questions => _questions;
+
+  List<TemplateLayout> get taughtTemplateLayouts => _layouts
+      .where((l) =>
+          (l.origin == LayoutOrigin.taught || l.origin == LayoutOrigin.file) &&
+          l.state != LayoutState.off &&
+          l.template.isNotEmpty)
+      .map((l) => TemplateLayout(
+            id: l.id,
+            country: l.country,
+            sender: l.sender.isNotEmpty ? l.sender : l.provider,
+            template: l.template,
+            kind: l.kind,
+            direction: l.direction,
+            origin: l.origin,
+            state: l.state,
+            agreed: l.agreed,
+            safeCopy: l.safeCopy ?? l.template,
+          ))
+      .toList();
 
   Future<void> init({
     bool demo = kDemoMode,
@@ -152,6 +174,7 @@ class LedgerStore extends ChangeNotifier {
     final checkRows = await r.ldb.db.query('checks', orderBy: 'id ASC');
     _checks = checkRows.map(BalanceCheck.fromMap).toList();
     _rules = await r.rules.listAll();
+    _layouts = await r.layouts.listAll();
     _questions = await r.questions.listOpen();
 
     final linkRows = await r.ldb.db.query('entry_messages');
@@ -379,6 +402,50 @@ class LedgerStore extends ChangeNotifier {
     final r = _repos;
     if (r == null) return;
     await r.ldb.db.delete('rules', where: 'id = ?', whereArgs: [id]);
+    await reload();
+  }
+
+  Future<int?> saveTaughtLayout(TemplateLayout layout) async {
+    final r = _repos;
+    if (r == null) return null;
+    final id = await r.layouts.insert(StoredLayout(
+      country: layout.country,
+      provider: layout.sender,
+      sender: layout.sender,
+      template: layout.template,
+      kind: layout.kind,
+      direction: layout.direction,
+      origin: layout.origin,
+      state: LayoutState.proving,
+      agreed: 0,
+      safeCopy: layout.safeCopy,
+      createdAt: _now.millisecondsSinceEpoch,
+    ));
+    await reload();
+    return id;
+  }
+
+  Future<int?> importBlpackJson(String rawJson) async {
+    final parsed = TemplateReader.parseBlpackJson(rawJson);
+    return saveTaughtLayout(parsed);
+  }
+
+  Future<void> setLayoutState(int id, String state) async {
+    final r = _repos;
+    if (r == null) return;
+    await r.ldb.db.update(
+      'layouts',
+      {'state': state},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    await reload();
+  }
+
+  Future<void> deleteLayout(int id) async {
+    final r = _repos;
+    if (r == null) return;
+    await r.ldb.db.delete('layouts', where: 'id = ?', whereArgs: [id]);
     await reload();
   }
 

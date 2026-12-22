@@ -1,6 +1,7 @@
 import 'general_reader.dart';
 import 'models.dart';
 import 'packs/packs.dart';
+import 'template_reader.dart';
 import 'text_tidy.dart';
 
 /// User-learned rule used in step 7 of message reading.
@@ -47,6 +48,7 @@ class MessageReader {
     required int receivedAtMs,
     Set<String> customSendersLower = const {},
     List<ParsingRule> rules = const [],
+    List<TemplateLayout> taughtLayouts = const [],
   }) {
     // 1. Tidy
     final cleaned = tidyMessage(body);
@@ -85,6 +87,23 @@ class MessageReader {
         receivedAtMs,
       );
 
+      // 4b. Try user-taught & imported layouts for this sender
+      if (reading == null && taughtLayouts.isNotEmpty) {
+        for (final tl in taughtLayouts) {
+          final m = TemplateReader.match(
+            layout: tl,
+            sender: sender,
+            body: cleaned,
+            currency: matchedPack.currency,
+            receivedAtMs: receivedAtMs,
+          );
+          if (m != null) {
+            reading = m;
+            break;
+          }
+        }
+      }
+
       // 5. Known sender, no layout
       if (reading == null) {
         if (!isCustom && _failedPattern.hasMatch(cleaned)) {
@@ -100,8 +119,25 @@ class MessageReader {
         );
       }
     } else {
+      // Try user-taught & imported layouts for unknown senders
+      if (taughtLayouts.isNotEmpty) {
+        for (final tl in taughtLayouts) {
+          final m = TemplateReader.match(
+            layout: tl,
+            sender: sender,
+            body: cleaned,
+            currency: primaryPack.currency,
+            receivedAtMs: receivedAtMs,
+          );
+          if (m != null) {
+            reading = m;
+            break;
+          }
+        }
+      }
+
       // 6. General reader for every other sender
-      reading = _generalReader.read(
+      reading ??= _generalReader.read(
         rawSender: sender,
         cleanedBody: cleaned,
         primaryPack: primaryPack,

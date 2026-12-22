@@ -469,7 +469,7 @@ class AccountsListScreen extends StatelessWidget {
   }
 }
 
-/// Learned rules sub-screen (and taught layouts in M12).
+/// Learned rules and taught layouts sub-screen (per 05-design.md).
 class LearnedRulesScreen extends StatelessWidget {
   final LedgerStore store;
 
@@ -482,27 +482,26 @@ class LearnedRulesScreen extends StatelessWidget {
 
     return ListenableBuilder(
       listenable: store,
-      builder: (context, _) => Scaffold(
-        appBar: AppBar(
-          title: Text(s.t('learned_rules'), style: LedgerTokens.title(p.ink)),
-        ),
-        body: store.rules.isEmpty
-            ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(LedgerTokens.space20),
-                  child: Text(
-                    'No saved rules yet. Rules are added when you choose "Remember for next time" in Review.',
-                    textAlign: TextAlign.center,
-                    style: LedgerTokens.body(p.ink2),
-                  ),
-                ),
-              )
-            : ListView(
-                padding: const EdgeInsets.all(LedgerTokens.space20),
-                children: [
-                  for (final rule in store.rules)
-                    Container(
-                      constraints: const BoxConstraints(minHeight: 52),
+      builder: (context, _) {
+        final taught = store.layouts
+            .where((l) =>
+                l.origin == LayoutOrigin.taught || l.origin == LayoutOrigin.file)
+            .toList();
+
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(s.t('learned_rules'), style: LedgerTokens.title(p.ink)),
+          ),
+          body: ListView(
+            padding: const EdgeInsets.all(LedgerTokens.space20),
+            children: [
+              if (taught.isNotEmpty) ...[
+                const SectionHead(title: 'Taught layouts'),
+                for (final l in taught)
+                  InkWell(
+                    onLongPress: () => _showLayoutActions(context, l),
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 56),
                       padding: const EdgeInsets.symmetric(vertical: 10),
                       decoration: BoxDecoration(
                         border: Border(bottom: BorderSide(color: p.line)),
@@ -514,12 +513,24 @@ class LearnedRulesScreen extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  rule.party ?? rule.sender ?? rule.provider ?? 'Rule',
+                                  l.sender.isNotEmpty ? l.sender : l.provider,
                                   style: LedgerTokens.strong(p.ink),
                                 ),
+                                if (l.safeCopy != null)
+                                  Text(
+                                    l.safeCopy!,
+                                    style: LedgerTokens.small(p.ink2),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                const SizedBox(height: 2),
                                 Text(
-                                  '${rule.kind ?? ''} ${rule.category ?? ''}'.trim(),
-                                  style: LedgerTokens.small(p.ink2),
+                                  l.state == LayoutState.proved
+                                      ? 'Counted by itself'
+                                      : l.state == LayoutState.off
+                                          ? 'Switched off'
+                                          : 'Asks first, ${l.agreed} of 3',
+                                  style: LedgerTokens.label(p.ink3),
                                 ),
                               ],
                             ),
@@ -527,17 +538,135 @@ class LearnedRulesScreen extends StatelessWidget {
                           IconButton(
                             tooltip: s.t('delete'),
                             icon: Icon(Icons.delete_outline, color: p.alert),
-                            onPressed: rule.id != null
-                                ? () => store.deleteRule(rule.id!)
-                                : null,
+                            onPressed:
+                                l.id != null ? () => store.deleteLayout(l.id!) : null,
                           ),
                         ],
                       ),
                     ),
-                ],
+                  ),
+                const SizedBox(height: LedgerTokens.space16),
+              ],
+              if (store.rules.isEmpty && taught.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 24),
+                  child: Text(
+                    'No saved rules yet. Rules are added when you choose "Remember for next time" in Review.',
+                    textAlign: TextAlign.center,
+                    style: LedgerTokens.body(p.ink2),
+                  ),
+                )
+              else
+                for (final rule in store.rules)
+                  Container(
+                    constraints: const BoxConstraints(minHeight: 52),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    decoration: BoxDecoration(
+                      border: Border(bottom: BorderSide(color: p.line)),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                rule.party ??
+                                    rule.sender ??
+                                    rule.provider ??
+                                    'Rule',
+                                style: LedgerTokens.strong(p.ink),
+                              ),
+                              Text(
+                                '${rule.kind ?? ''} ${rule.category ?? ''}'.trim(),
+                                style: LedgerTokens.small(p.ink2),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: s.t('delete'),
+                          icon: Icon(Icons.delete_outline, color: p.alert),
+                          onPressed: rule.id != null
+                              ? () => store.deleteRule(rule.id!)
+                              : null,
+                        ),
+                      ],
+                    ),
+                  ),
+              const SizedBox(height: LedgerTokens.space16),
+              _SettingsRow(
+                title: s.t('bring_in_layout'),
+                subtitle: 'Import a .blpack layout file (starts as proving)',
+                onTap: () => _importBlpack(context),
               ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _showLayoutActions(BuildContext context, StoredLayout l) {
+    final p = LedgerPalette.of(context);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: p.surface,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text(
+                l.state == LayoutState.off ? 'Switch on' : 'Switch off',
+                style: LedgerTokens.body(p.ink),
+              ),
+              onTap: () async {
+                if (l.id != null) {
+                  await store.setLayoutState(
+                    l.id!,
+                    l.state == LayoutState.off
+                        ? LayoutState.proving
+                        : LayoutState.off,
+                  );
+                }
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+            ),
+            ListTile(
+              title: Text('Remove', style: LedgerTokens.body(p.alert)),
+              onTap: () async {
+                if (l.id != null) await store.deleteLayout(l.id!);
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+            ),
+          ],
+        ),
       ),
     );
+  }
+
+  Future<void> _importBlpack(BuildContext context) async {
+    final picked = await FilePicker.pickFile(
+      dialogTitle: store.strings.t('bring_in_layout'),
+      type: FileType.any,
+    );
+    if (picked?.path == null || !context.mounted) return;
+    try {
+      final raw = await picked!.xFile.readAsString();
+      await store.importBlpackJson(raw);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Layout imported as proving.')),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$e')),
+        );
+      }
+    }
   }
 }
 
