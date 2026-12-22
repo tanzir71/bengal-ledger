@@ -15,9 +15,11 @@ import 'screens/ledger_screen.dart';
 import 'screens/missing_money_screen.dart';
 import 'screens/people_screen.dart';
 import 'screens/person_screen.dart';
+import 'screens/reports_screen.dart';
 import 'screens/review_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/statement_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -96,7 +98,12 @@ class _BengalLedgerAppState extends State<BengalLedgerApp> {
         HomeScreen(
           store: _store,
           onOpenSearch: () => _navKey.currentState?.push(
-            MaterialPageRoute<void>(builder: (_) => const SearchScreen()),
+            MaterialPageRoute<void>(
+              builder: (_) => SearchScreen(
+                store: _store,
+                onOpenEntry: _openEntry,
+              ),
+            ),
           ),
           onOpenSettings: () => _navKey.currentState?.push(
             MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
@@ -164,8 +171,26 @@ class _BengalLedgerAppState extends State<BengalLedgerApp> {
             ),
           ),
         ),
-        SafeArea(
-          child: Center(child: Text(s.t('tab_reports'))),
+        ReportsScreen(
+          store: _store,
+          onOpenStatement: () => _navKey.currentState?.push(
+            MaterialPageRoute<void>(
+              builder: (_) => StatementScreen(store: _store),
+            ),
+          ),
+          onFilterLedger: ({String? kind, String? category}) =>
+              _navKey.currentState?.push(
+            MaterialPageRoute<void>(
+              builder: (_) => Scaffold(
+                appBar: AppBar(title: Text(category ?? kind ?? s.t('tab_ledger'))),
+                body: LedgerScreen(
+                  store: _store,
+                  onOpenEntry: _openEntry,
+                  onOpenGap: _openGap,
+                ),
+              ),
+            ),
+          ),
         ),
       ],
     );

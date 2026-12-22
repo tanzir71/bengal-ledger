@@ -160,6 +160,20 @@ class LedgerFormat {
     return '$d $m';
   }
 
+  static String digits(String input, {bool bangla = false}) =>
+      bangla ? toBanglaDigits(input) : input;
+
+  /// Formats e.g. "December 2026".
+  static String monthYear(DateTime dt, {bool bangla = false}) {
+    final m = monthFull(dt.month, bangla: bangla);
+    final y = digits(dt.year.toString(), bangla: bangla);
+    return '$m $y';
+  }
+
+  /// Formats e.g. "22 Dec".
+  static String shortMonthDay(DateTime dt, {bool bangla = false}) =>
+      shortDate(dt, bangla: bangla);
+
   /// Formats e.g. "9:12 am".
   static String time12h(DateTime dt, {bool bangla = false}) {
     final isPm = dt.hour >= 12;
