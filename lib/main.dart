@@ -6,6 +6,8 @@ import 'app/theme.dart';
 import 'app/tokens.dart';
 import 'data/models.dart';
 import 'ledger/balance_check.dart';
+import 'ledger/reports.dart';
+import 'ledger/totals.dart';
 import 'screens/account_screen.dart';
 import 'screens/add_entry_screen.dart';
 import 'screens/coming_up_screen.dart';
@@ -21,6 +23,7 @@ import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/statement_screen.dart';
 import 'screens/where_you_bank_screen.dart';
+import 'screens/year_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -172,7 +175,10 @@ class _BengalLedgerAppState extends State<BengalLedgerApp> {
           ),
           onOpenComingUp: () => _navKey.currentState?.push(
             MaterialPageRoute<void>(
-              builder: (_) => ComingUpScreen(store: _store),
+              builder: (_) => ComingUpScreen(
+                store: _store,
+                daysCovered: _daysCovered(),
+              ),
             ),
           ),
         ),
@@ -194,7 +200,10 @@ class _BengalLedgerAppState extends State<BengalLedgerApp> {
           ),
           onOpenComingUp: () => _navKey.currentState?.push(
             MaterialPageRoute<void>(
-              builder: (_) => ComingUpScreen(store: _store),
+              builder: (_) => ComingUpScreen(
+                store: _store,
+                daysCovered: _daysCovered(),
+              ),
             ),
           ),
         ),
@@ -203,6 +212,11 @@ class _BengalLedgerAppState extends State<BengalLedgerApp> {
           onOpenStatement: () => _navKey.currentState?.push(
             MaterialPageRoute<void>(
               builder: (_) => StatementScreen(store: _store),
+            ),
+          ),
+          onOpenYear: () => _navKey.currentState?.push(
+            MaterialPageRoute<void>(
+              builder: (_) => YearScreen(store: _store),
             ),
           ),
           onFilterLedger: ({String? kind, String? category}) =>
@@ -230,6 +244,31 @@ class _BengalLedgerAppState extends State<BengalLedgerApp> {
         builder: (_) => EntryDetailScreen(store: _store, entryId: e.id!),
       ),
     );
+  }
+
+  int? _daysCovered() {
+    final res = ReportsEngine.daysCovered(
+      entries: _store.entries
+          .where((e) => e.id != null)
+          .map((e) => EntryRecord(
+                id: e.id!,
+                kind: e.kind,
+                amountMinor: e.amountMinor,
+                feeMinor: e.feeMinor,
+                currency: e.currency,
+                accountId: e.accountId,
+                toAccountId: e.toAccountId,
+                occurredAtMs: e.occurredAt,
+                source: e.source,
+                purse: e.purse,
+              ))
+          .toList(),
+      now: _store.now,
+      currency: _store.primaryPack.currency,
+      totalBalanceMinor: _store.totalBalanceMinor,
+      purseFilter: _store.purseFilter,
+    );
+    return res?.daysCovered;
   }
 
   void _openGap(ComputedCheck c) {
