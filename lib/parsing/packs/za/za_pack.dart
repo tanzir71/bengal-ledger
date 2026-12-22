@@ -11,7 +11,16 @@ class SouthAfricaPack extends CountryPack {
   String get country => 'South Africa';
 
   @override
+  String get countryBn => 'দক্ষিণ আফ্রিকা';
+
+  @override
   String get currency => 'ZAR';
+
+  @override
+  String get moneyName => 'rand';
+
+  @override
+  String get moneyNameBn => 'র‍্যান্ড';
 
   @override
   List<String> get signs => const ['ZAR', 'R'];

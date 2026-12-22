@@ -250,22 +250,38 @@ void main() {
                         alertBands: [ChartBand(1, 2)],
                       ),
                       const SizedBox(height: 12),
-                      const LedgerChart.bridge(
-                        bridgeBars: [
-                          BridgeBar(label: 'Open', start: 0, end: 45960, isTotal: true),
-                          BridgeBar(label: 'In', start: 45960, end: 120460, isPositive: true),
-                          BridgeBar(label: 'Spent', start: 120460, end: 86581),
-                          BridgeBar(label: 'Close', start: 0, end: 83761, isTotal: true),
-                        ],
-                      ),
+                      // The bridge of 14: each bar starts where the one
+                      // before it ended.
+                      Builder(builder: (context) {
+                        final p = LedgerPalette.of(context);
+                        return LedgerChart.bars(
+                          barWidth: 34,
+                          scaleLabel: (v) => v.round().toString(),
+                          semanticsLabel: 'Bridge',
+                          groups: [
+                            ChartBarGroup(label: 'Open', bars: [ChartBar(0, 45960, p.barMuted)]),
+                            ChartBarGroup(label: 'In', bars: [ChartBar(45960, 120460, p.inColor)]),
+                            ChartBarGroup(label: 'Spent', bars: [ChartBar(120460, 86581, p.ink)]),
+                            ChartBarGroup(label: 'Close', strong: true, bars: [ChartBar(0, 83761, p.ink)]),
+                          ],
+                        );
+                      }),
                       const SizedBox(height: 12),
-                      const LedgerChart.pairedBars(
-                        pairedBars: [
-                          PairedBar(label: 'Oct', inValue: 76000, outValue: 60415),
-                          PairedBar(label: 'Nov', inValue: 62000, outValue: 52705),
-                          PairedBar(label: 'Dec', inValue: 74500, outValue: 33878),
-                        ],
-                      ),
+                      // The paired bars of 21: money in beside money out.
+                      Builder(builder: (context) {
+                        final p = LedgerPalette.of(context);
+                        return LedgerChart.bars(
+                          barWidth: 12,
+                          barGap: 2,
+                          scaleLabel: (v) => v.round().toString(),
+                          semanticsLabel: 'Paired bars',
+                          groups: [
+                            ChartBarGroup(label: 'Oct', bars: [ChartBar(0, 76000, p.inColor), ChartBar(0, 60415, p.ink)]),
+                            ChartBarGroup(label: 'Nov', bars: [ChartBar(0, 62000, p.inColor), ChartBar(0, 52705, p.ink)]),
+                            ChartBarGroup(label: 'Dec', strong: true, bars: [ChartBar(0, 74500, p.inColor), ChartBar(0, 33878, p.ink)]),
+                          ],
+                        );
+                      }),
                     ],
                   ),
                 ),

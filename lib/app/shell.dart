@@ -9,12 +9,17 @@ class LedgerShell extends StatefulWidget {
   final VoidCallback onAdd;
   final int initialIndex;
 
+  /// Lets a screen ask for a tab, as "See reports" on Home does.
+  /// 0 = Home, 1 = Ledger, 2 = People, 3 = Reports.
+  final ValueNotifier<int>? tab;
+
   const LedgerShell({
     super.key,
     required this.store,
     required this.tabViews,
     required this.onAdd,
     this.initialIndex = 0,
+    this.tab,
   });
 
   @override
@@ -27,7 +32,26 @@ class _LedgerShellState extends State<LedgerShell> {
   @override
   void initState() {
     super.initState();
-    _index = widget.initialIndex;
+    _index = widget.tab?.value ?? widget.initialIndex;
+    widget.tab?.addListener(_onTabAsked);
+  }
+
+  @override
+  void dispose() {
+    widget.tab?.removeListener(_onTabAsked);
+    super.dispose();
+  }
+
+  void _onTabAsked() {
+    final asked = widget.tab!.value;
+    if (asked != _index && asked >= 0 && asked < widget.tabViews.length) {
+      setState(() => _index = asked);
+    }
+  }
+
+  void _select(int index) {
+    setState(() => _index = index);
+    widget.tab?.value = index;
   }
 
   @override
@@ -45,7 +69,7 @@ class _LedgerShellState extends State<LedgerShell> {
       ),
       bottomNavigationBar: LedgerTabBar(
         currentIndex: _index,
-        onSelectTab: (i) => setState(() => _index = i),
+        onSelectTab: _select,
         onAdd: widget.onAdd,
         labels: [
           s.t('tab_home'),
@@ -53,6 +77,7 @@ class _LedgerShellState extends State<LedgerShell> {
           s.t('tab_people'),
           s.t('tab_reports'),
         ],
+        addLabel: s.t('nav_add'),
       ),
     );
   }

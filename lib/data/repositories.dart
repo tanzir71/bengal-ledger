@@ -4,6 +4,10 @@ import 'models.dart';
 
 class LedgerRepositories {
   final LedgerDatabase ldb;
+
+  /// What every repository here writes through: the database itself, or one
+  /// open transaction of it (see [inTransaction]).
+  final DatabaseExecutor exec;
   late final AccountRepository accounts;
   late final MessageRepository messages;
   late final EntryRepository entries;
@@ -15,22 +19,50 @@ class LedgerRepositories {
   late final QuestionRepository questions;
   late final SettingsRepository settings;
 
-  LedgerRepositories(this.ldb) {
-    accounts = AccountRepository(ldb.db);
-    messages = MessageRepository(ldb.db);
-    entries = EntryRepository(ldb.db);
-    people = PeopleRepository(ldb.db);
-    rules = RuleRepository(ldb.db);
-    checks = CheckRepository(ldb.db);
-    plans = PlanRepository(ldb.db);
-    layouts = LayoutRepository(ldb.db);
-    questions = QuestionRepository(ldb.db);
-    settings = SettingsRepository(ldb.db);
+  LedgerRepositories(this.ldb) : exec = ldb.db {
+    _build();
+  }
+
+  LedgerRepositories._within(this.ldb, this.exec) {
+    _build();
+  }
+
+  void _build() {
+    accounts = AccountRepository(exec);
+    messages = MessageRepository(exec);
+    entries = EntryRepository(exec);
+    people = PeopleRepository(exec);
+    rules = RuleRepository(exec);
+    checks = CheckRepository(exec);
+    plans = PlanRepository(exec);
+    layouts = LayoutRepository(exec);
+    questions = QuestionRepository(exec);
+    settings = SettingsRepository(exec);
+  }
+
+  /// Runs [body] in one transaction. Inside it, use only the repositories it
+  /// is given: a call on the outer ones would wait for the transaction to end.
+  Future<T> inTransaction<T>(
+    Future<T> Function(LedgerRepositories r) body,
+  ) {
+    return ldb.db.transaction(
+      (txn) => body(LedgerRepositories._within(ldb, txn)),
+    );
   }
 }
 
+/// A transaction of its own on the database, or inline when [db] is already
+/// one.
+Future<T> _atomic<T>(
+  DatabaseExecutor db,
+  Future<T> Function(DatabaseExecutor txn) body,
+) {
+  if (db is Database) return db.transaction<T>((txn) => body(txn));
+  return body(db);
+}
+
 class AccountRepository {
-  final Database _db;
+  final DatabaseExecutor _db;
   AccountRepository(this._db);
 
   Future<Account> upsert(Account account) async {
@@ -146,7 +178,7 @@ class AccountRepository {
 }
 
 class MessageRepository {
-  final Database _db;
+  final DatabaseExecutor _db;
   MessageRepository(this._db);
 
   Future<int> insert(LedgerMessage msg) async {
@@ -234,19 +266,31 @@ class MessageRepository {
 }
 
 class EntryRepository {
-  final Database _db;
+  final DatabaseExecutor _db;
   EntryRepository(this._db);
 
   /// SQL predicate that keeps non-deleted leaf entries (excludes parents that
   /// have active split children).
-  static const String _activeLeafWhere =
+  static const String activeLeafWhere =
       'deleted_at IS NULL AND id NOT IN '
       '(SELECT DISTINCT parent_id FROM entries WHERE parent_id IS NOT NULL AND deleted_at IS NULL)';
 
   Future<int> insert(LedgerEntry entry, {List<int> messageIds = const []}) async {
-    return await _db.transaction((txn) async {
-      final id = await txn.insert('entries', entry.toMap());
-      for (final msgId in messageIds) {
+    if (messageIds.isEmpty) return _db.insert('entries', entry.toMap());
+    return await _atomic(_db, (txn) async {
+      // The entry and its first message go to the database in one trip.
+      // Reading an inbox makes one entry for almost every message, so the
+      // number of trips is what a first run waits for.
+      final batch = txn.batch();
+      batch.insert('entries', entry.toMap());
+      batch.rawInsert(
+        'INSERT OR IGNORE INTO entry_messages (entry_id, message_id) '
+        'VALUES (last_insert_rowid(), ?)',
+        [messageIds.first],
+      );
+      final results = await batch.commit();
+      final id = results.first as int;
+      for (final msgId in messageIds.skip(1)) {
         await txn.insert(
           'entry_messages',
           {'entry_id': id, 'message_id': msgId},
@@ -305,7 +349,7 @@ class EntryRepository {
     String? currency,
     String? purse,
   }) async {
-    final clauses = <String>[_activeLeafWhere];
+    final clauses = <String>[activeLeafWhere];
     final args = <Object?>[];
 
     if (startMs != null) {
@@ -375,7 +419,7 @@ class EntryRepository {
   /// Permanently removes deleted entries and clears bodies of orphaned booked
   /// messages while retaining their fingerprints so they are never re-imported.
   Future<void> clearDeleted() async {
-    await _db.transaction((txn) async {
+    await _atomic(_db, (txn) async {
       await txn.delete('entries', where: 'deleted_at IS NOT NULL');
       await txn.rawUpdate('''
         UPDATE messages
@@ -387,6 +431,8 @@ class EntryRepository {
   }
 
   /// Splits [parentId] into [parts]. Children must sum to parent's amountMinor exactly.
+  /// The charge stays whole on the first part, and every part keeps the
+  /// messages that told of the parent, so the printed balances still follow.
   Future<List<int>> splitEntry(
     int parentId,
     List<EntrySplit> parts, {
@@ -412,13 +458,19 @@ class EntryRepository {
       );
     }
 
-    return await _db.transaction((txn) async {
+    return await _atomic(_db, (txn) async {
       final ids = <int>[];
+      final links = await txn.query(
+        'entry_messages',
+        columns: ['message_id'],
+        where: 'entry_id = ?',
+        whereArgs: [parentId],
+      );
       for (final p in parts) {
         final child = LedgerEntry(
           kind: p.kind ?? parent.kind,
           amountMinor: p.amountMinor,
-          feeMinor: 0,
+          feeMinor: ids.isEmpty ? parent.feeMinor : 0,
           currency: parent.currency,
           accountId: parent.accountId,
           toAccountId: parent.toAccountId,
@@ -434,7 +486,15 @@ class EntryRepository {
           createdAt: nowMs,
           updatedAt: nowMs,
         );
-        ids.add(await txn.insert('entries', child.toMap()));
+        final childId = await txn.insert('entries', child.toMap());
+        ids.add(childId);
+        for (final link in links) {
+          await txn.rawInsert(
+            'INSERT OR IGNORE INTO entry_messages (entry_id, message_id) '
+            'VALUES (?, ?)',
+            [childId, link['message_id']],
+          );
+        }
       }
       return ids;
     });
@@ -448,7 +508,7 @@ class EntryRepository {
     String? purse,
   }) async {
     final clauses = <String>[
-      _activeLeafWhere,
+      activeLeafWhere,
       "kind = 'income'",
       'currency = ?',
     ];
@@ -479,7 +539,7 @@ class EntryRepository {
     int? endMs,
     String? purse,
   }) async {
-    final clauses = <String>[_activeLeafWhere, 'currency = ?'];
+    final clauses = <String>[activeLeafWhere, 'currency = ?'];
     final args = <Object?>[currency];
     if (startMs != null) {
       clauses.add('occurred_at >= ?');
@@ -509,7 +569,7 @@ class EntryRepository {
     int? startMs,
     int? endMs,
   }) async {
-    final clauses = <String>[_activeLeafWhere, 'currency != ?'];
+    final clauses = <String>[activeLeafWhere, 'currency != ?'];
     final args = <Object?>[primaryCurrency];
     if (startMs != null) {
       clauses.add('occurred_at >= ?');
@@ -557,7 +617,7 @@ class EntryRepository {
 }
 
 class PeopleRepository {
-  final Database _db;
+  final DatabaseExecutor _db;
   PeopleRepository(this._db);
 
   Future<int> insert(Person person) => _db.insert('people', person.toMap());
@@ -589,7 +649,7 @@ class PeopleRepository {
 }
 
 class RuleRepository {
-  final Database _db;
+  final DatabaseExecutor _db;
   RuleRepository(this._db);
 
   Future<int> insert(LedgerRule rule) => _db.insert('rules', rule.toMap());
@@ -605,17 +665,20 @@ class RuleRepository {
 }
 
 class CheckRepository {
-  final Database _db;
+  final DatabaseExecutor _db;
   CheckRepository(this._db);
 
   Future<int> insert(BalanceCheck check) => _db.insert('checks', check.toMap());
 
   Future<void> replaceForAccount(int accountId, List<BalanceCheck> items) async {
-    await _db.transaction((txn) async {
-      await txn.delete('checks', where: 'account_id = ?', whereArgs: [accountId]);
+    await _atomic(_db, (txn) async {
+      // One trip for the whole account: an account can have thousands.
+      final batch = txn.batch();
+      batch.delete('checks', where: 'account_id = ?', whereArgs: [accountId]);
       for (final c in items) {
-        await txn.insert('checks', c.toMap());
+        batch.insert('checks', c.toMap());
       }
+      await batch.commit(noResult: true);
     });
   }
 
@@ -636,7 +699,7 @@ class CheckRepository {
 }
 
 class PlanRepository {
-  final Database _db;
+  final DatabaseExecutor _db;
   PlanRepository(this._db);
 
   Future<int> insert(Plan plan) => _db.insert('plans', plan.toMap());
@@ -666,7 +729,7 @@ class PlanRepository {
 }
 
 class LayoutRepository {
-  final Database _db;
+  final DatabaseExecutor _db;
   LayoutRepository(this._db);
 
   Future<int> insert(StoredLayout layout) =>
@@ -710,7 +773,7 @@ class LayoutRepository {
 }
 
 class QuestionRepository {
-  final Database _db;
+  final DatabaseExecutor _db;
   QuestionRepository(this._db);
 
   Future<int> insert(LedgerQuestion q) => _db.insert('questions', q.toMap());
@@ -735,7 +798,7 @@ class QuestionRepository {
 }
 
 class SettingsRepository {
-  final Database _db;
+  final DatabaseExecutor _db;
   SettingsRepository(this._db);
 
   Future<void> put(String key, String value) async {

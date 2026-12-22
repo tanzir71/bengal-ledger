@@ -11,7 +11,16 @@ class KenyaPack extends CountryPack {
   String get country => 'Kenya';
 
   @override
+  String get countryBn => 'কেনিয়া';
+
+  @override
   String get currency => 'KES';
+
+  @override
+  String get moneyName => 'shillings';
+
+  @override
+  String get moneyNameBn => 'শিলিং';
 
   @override
   List<String> get signs => const ['KES', 'Ksh', 'KSh', 'Kshs.'];

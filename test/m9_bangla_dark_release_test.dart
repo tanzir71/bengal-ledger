@@ -274,8 +274,47 @@ void main() {
         ),
       ));
       await tester.pumpAndSettle();
-      expect(find.text('হিসাবসমূহ'), findsOneWidget);
-      expect(find.text('হাতে'), findsOneWidget);
+      // The approved wording of screen 18, handover/screens/18-home-bangla.png.
+      for (final words in [
+        'মঙ্গল ২২ ডিসেম্বর',
+        'মোট আছে',
+        'মাস',
+        '৩ মাস',
+        'বছর',
+        'সব',
+        'অ্যাকাউন্ট',
+        '১টি দেখা দরকার',
+        'ডিবিবিএল',
+        'হাতে',
+        'নগদ',
+        'বিকাশ',
+        'মেসেজের সাথে মেলে, ১৭ ডিসে',
+        'আপনার লেখা থেকে',
+        'মেসেজের সাথে মেলে, ১৬ ডিসে',
+        '৩২০.০০ মিলছে না',
+        '৩টি মেসেজ একবার দেখুন',
+        'ডিসেম্বরে এ পর্যন্ত',
+        'এসেছে',
+        'খরচ',
+        'সঞ্চয়',
+        '৬৭,৫১৯.৫০',
+        '+২৬,৩১৯.৫০',
+        '৭৪,৫০০.০০',
+        '৩৩,৮৭৮.৭০',
+        '৫,০০০.০০',
+      ]) {
+        expect(find.text(words), findsOneWidget, reason: words);
+      }
+      expect(
+        find.text('+৩৭,৮০১.৩০ ১ ডিসেম্বর থেকে', findRichText: true),
+        findsOneWidget,
+      );
+      expect(find.text('৳\u200A৮৩,৭৬১.৮০', findRichText: true), findsOneWidget);
+      // The tab bar of screen 18.
+      expect(store.strings.t('tab_home'), 'হোম');
+      expect(store.strings.t('tab_ledger'), 'খাতা');
+      expect(store.strings.t('tab_people'), 'মানুষ');
+      expect(store.strings.t('tab_reports'), 'হিসাব');
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/18_home_bangla.png'),

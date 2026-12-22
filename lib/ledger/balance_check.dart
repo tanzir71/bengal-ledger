@@ -39,6 +39,40 @@ class ComputedCheck {
 /// Pure-Dart balance check engine ("Does it add up?").
 /// Imports neither Flutter nor sqflite.
 class BalanceCheckEngine {
+  /// What the entries give at the first message of an account that prints a
+  /// balance: the balance the account began with, the entries before that
+  /// message, and the entry the message itself tells of. Null when the
+  /// ledger was not told what the account began with, so there is nothing to
+  /// check the first balance against.
+  ///
+  /// [printedLinkedEntryIds] are the entries told by a message that prints a
+  /// balance on this account. Each has its own step, as in [checkAccount].
+  static int? expectedAtFirstMessage({
+    required AccountInfo account,
+    required BalanceMessageRecord first,
+    required List<EntryRecord> allEntries,
+    Map<int, Set<int>> entryIdsByMessage = const {},
+    Set<int> printedLinkedEntryIds = const {},
+  }) {
+    final openAt = account.openingAtMs;
+    if (openAt == null) return null;
+    final own = entryIdsByMessage[first.id] ?? const <int>{};
+    int expected = account.openingMinor;
+    for (final e in allEntries) {
+      if (e.accountId != account.id && e.toAccountId != account.id) continue;
+      final told = own.contains(e.id);
+      final before = e.occurredAtMs >= openAt &&
+          e.occurredAtMs <= first.receivedAtMs &&
+          (!printedLinkedEntryIds.contains(e.id) ||
+              e.toAccountId == account.id);
+      if (told || before) {
+        expected +=
+            entryDeltaForAccount(e, account.id, accountType: account.type);
+      }
+    }
+    return expected;
+  }
+
   static List<ComputedCheck> checkAccount({
     required AccountInfo account,
     required List<EntryRecord> allEntries,
@@ -65,9 +99,12 @@ class BalanceCheckEngine {
         .where((m) => m.accountId == account.id && m.state == 'review')
         .toList();
 
+    // In time order, so that each pair of balances looks only at the entries
+    // between its two messages. A long inbox has thousands of pairs.
     final accEntries = allEntries
         .where((e) => e.accountId == account.id || e.toAccountId == account.id)
-        .toList();
+        .toList()
+      ..sort((a, b) => a.occurredAtMs.compareTo(b.occurredAtMs));
 
     final entryById = {for (final e in accEntries) e.id: e};
 
@@ -81,6 +118,11 @@ class BalanceCheckEngine {
     );
 
     final printedMsgIds = {for (final m in ordered) m.id};
+    // Entries told by a message that prints a balance on this account.
+    final printedLinkedEntryIds = <int>{};
+    for (final id in printedMsgIds) {
+      printedLinkedEntryIds.addAll(entryIdsByMessage[id] ?? const <int>{});
+    }
 
     final checks = <ComputedCheck>[];
     for (int i = 1; i < ordered.length; i++) {
@@ -93,7 +135,7 @@ class BalanceCheckEngine {
         accEntries: accEntries,
         entryById: entryById,
         entryIdsByMessage: entryIdsByMessage,
-        printedMsgIds: printedMsgIds,
+        printedLinkedEntryIds: printedLinkedEntryIds,
         reviewMsgs: reviewMsgs,
         leftPairKeys: leftPairKeys,
       );
@@ -186,7 +228,7 @@ class BalanceCheckEngine {
     required List<EntryRecord> accEntries,
     required Map<int, EntryRecord> entryById,
     required Map<int, Set<int>> entryIdsByMessage,
-    Set<int> printedMsgIds = const {},
+    Set<int> printedLinkedEntryIds = const {},
     required List<BalanceMessageRecord> reviewMsgs,
     required Set<String> leftPairKeys,
     bool strictTimestampWindow = true,
@@ -195,22 +237,26 @@ class BalanceCheckEngine {
     final currIds = entryIdsByMessage[curr.id] ?? const <int>{};
 
     // Only entries linked to another *printed-balance* message on this account have their own
-    // printed-balance step. Entries from messages without a printed balance MUST be included here!
-    final printedLinkedEntryIds = <int>{};
-    for (final e in entryIdsByMessage.entries) {
-      if (printedMsgIds.isEmpty || printedMsgIds.contains(e.key)) {
-        printedLinkedEntryIds.addAll(e.value);
-      }
-    }
+    // printed-balance step ([printedLinkedEntryIds]). Entries from messages without a printed
+    // balance MUST be included here!
 
     int delta = 0;
     int currFee = 0;
+    int sharedFee = 0;
     final counted = <int>{};
 
     // Always include curr's own linked entries
     for (final eid in currIds) {
       final e = entryById[eid];
       if (e != null && counted.add(e.id)) {
+        if (prevIds.contains(eid)) {
+          // Both messages tell of this one entry, so it is already in the
+          // earlier balance. The later message is either the same message
+          // sent again, which changes nothing, or the entry's charge coming
+          // as a message of its own, which takes the charge and no more.
+          if (e.accountId == account.id) sharedFee += e.feeMinor;
+          continue;
+        }
         delta += entryDeltaForAccount(e, account.id, accountType: account.type);
         currFee += e.feeMinor;
       }
@@ -220,15 +266,26 @@ class BalanceCheckEngine {
     // that occurred strictly after prev and up to curr.
     final minT = prev.receivedAtMs;
     final maxT = curr.receivedAtMs;
-    for (final e in accEntries) {
-      if (counted.contains(e.id) || prevIds.contains(e.id)) continue;
-      if (strictTimestampWindow) {
-        if (e.occurredAtMs > minT && e.occurredAtMs <= maxT) {
-          // If this entry is linked to a DIFFERENT printed-balance message, skip
-          if (!printedLinkedEntryIds.contains(e.id) || e.toAccountId == account.id) {
-            counted.add(e.id);
-            delta += entryDeltaForAccount(e, account.id, accountType: account.type);
-          }
+    if (strictTimestampWindow) {
+      // [accEntries] is in time order: start at the first entry after prev.
+      int lo = 0;
+      int hi = accEntries.length;
+      while (lo < hi) {
+        final mid = (lo + hi) >> 1;
+        if (accEntries[mid].occurredAtMs > minT) {
+          hi = mid;
+        } else {
+          lo = mid + 1;
+        }
+      }
+      for (int i = lo; i < accEntries.length; i++) {
+        final e = accEntries[i];
+        if (e.occurredAtMs > maxT) break;
+        if (counted.contains(e.id) || prevIds.contains(e.id)) continue;
+        // If this entry is linked to a DIFFERENT printed-balance message, skip
+        if (!printedLinkedEntryIds.contains(e.id) || e.toAccountId == account.id) {
+          counted.add(e.id);
+          delta += entryDeltaForAccount(e, account.id, accountType: account.type);
         }
       }
     }
@@ -247,6 +304,23 @@ class BalanceCheckEngine {
         previousBalanceMinor: prev.statedBalanceMinor,
         entriesDeltaMinor: delta,
         expectedMinor: expected,
+        statedMinor: curr.statedBalanceMinor,
+        gapMinor: 0,
+        state: 'ok',
+      );
+    }
+
+    // 1b. The charge of an entry the earlier message already told of.
+    if (sharedFee > 0 && (rawGap - sharedFee).abs() < account.balanceStepMinor) {
+      return ComputedCheck(
+        accountId: account.id,
+        fromMessageId: prev.id,
+        toMessageId: curr.id,
+        fromAtMs: prev.receivedAtMs,
+        toAtMs: curr.receivedAtMs,
+        previousBalanceMinor: prev.statedBalanceMinor,
+        entriesDeltaMinor: delta - sharedFee,
+        expectedMinor: curr.statedBalanceMinor,
         statedMinor: curr.statedBalanceMinor,
         gapMinor: 0,
         state: 'ok',

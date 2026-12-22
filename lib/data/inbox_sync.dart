@@ -1,10 +1,15 @@
+import 'dart:math' as math;
+
 import '../ledger/balance_check.dart';
 import '../ledger/not_confirmed.dart';
 import '../ledger/pairing.dart';
+import '../ledger/proving.dart';
+import '../ledger/questions.dart' show QuestionEngine;
 import '../ledger/totals.dart';
 import '../parsing/message_reader.dart';
 import '../parsing/models.dart';
 import '../parsing/packs/packs.dart';
+import '../parsing/template_reader.dart';
 import '../parsing/text_tidy.dart';
 import '../platform/inbox_source.dart';
 import 'fingerprint.dart';
@@ -14,10 +19,22 @@ import 'repositories.dart';
 class SyncReport {
   final int readCount;
   final int bookedCount;
+
+  /// Everything that waits for the user: unsure messages, messages held as
+  /// not confirmed, and messages that ask "Is this right?".
   final int reviewCount;
   final int noticeCount;
   final int ignoredCount;
   final int joinedTransfers;
+
+  /// Of [reviewCount], the ones that ask "Is this right?".
+  final int waitingCount;
+
+  /// Of [reviewCount], the ones held as not confirmed.
+  final int notConfirmedCount;
+
+  /// "Worth a look" questions raised.
+  final int questionCount;
 
   const SyncReport({
     required this.readCount,
@@ -26,7 +43,52 @@ class SyncReport {
     required this.noticeCount,
     required this.ignoredCount,
     required this.joinedTransfers,
+    this.waitingCount = 0,
+    this.notConfirmedCount = 0,
+    this.questionCount = 0,
   });
+
+  static const SyncReport empty = SyncReport(
+    readCount: 0,
+    bookedCount: 0,
+    reviewCount: 0,
+    noticeCount: 0,
+    ignoredCount: 0,
+    joinedTransfers: 0,
+  );
+}
+
+/// Called after each part of a batch is saved: what has been found so far,
+/// and how far the reading is.
+typedef SyncProgress = void Function(SyncReport soFar, int done, int total);
+
+/// The taught layouts and the layouts from a file that are switched on, in
+/// the form the reader takes.
+List<TemplateLayout> templateLayoutsFrom(List<StoredLayout> rows) => rows
+    .where((l) =>
+        (l.origin == LayoutOrigin.taught || l.origin == LayoutOrigin.file) &&
+        l.state != LayoutState.off &&
+        l.template.isNotEmpty)
+    .map((l) => TemplateLayout(
+          id: l.id,
+          country: l.country,
+          sender: l.sender.isNotEmpty ? l.sender : l.provider,
+          template: l.template,
+          kind: l.kind,
+          direction: l.direction,
+          origin: l.origin,
+          state: l.state,
+          agreed: l.agreed,
+          safeCopy: l.safeCopy ?? l.template,
+        ))
+    .toList();
+
+/// The key a reading names its layout by. A pack layout's row keeps its id in
+/// `template`. A taught layout is named after its sender and row id.
+String layoutKeyOf(StoredLayout l) {
+  if (l.origin == LayoutOrigin.pack) return l.template;
+  final sender = l.sender.isNotEmpty ? l.sender : l.provider;
+  return 'taught:$sender:${l.id ?? 0}';
 }
 
 /// Reads paged SMS from [InboxSource], parses with [MessageReader], joins
@@ -44,10 +106,25 @@ class InboxSyncService {
 
   static const int pageSize = 200;
 
+  /// Messages saved in one transaction. One commit for each message would
+  /// make the first read of a full inbox take minutes on a phone.
+  static const int chunkSize = 200;
+
+  /// A message older than this when it is counted is history. It raises no
+  /// "worth a look" question, so a first read of an old inbox asks nothing
+  /// about last year.
+  static const int questionWindowMs = 30 * 24 * 60 * 60 * 1000;
+
+  static const int _dayMs = 24 * 60 * 60 * 1000;
+
+  /// Set while a part of a batch is being written.
+  LedgerRepositories? _txn;
+  LedgerRepositories get _r => _txn ?? repos;
+
   /// Reads new inbox pages (200 at a time, newest first) until a page is
   /// entirely at or before `last_read_at`, then processes oldest-first and
   /// saves `last_read_at` only after commit.
-  Future<SyncReport> syncInbox({int? nowMs}) async {
+  Future<SyncReport> syncInbox({int? nowMs, SyncProgress? onProgress}) async {
     final lastReadAt = await repos.settings.getInt('last_read_at', defaultValue: 0);
     final batch = <InboxSms>[];
     int start = 0;
@@ -67,21 +144,17 @@ class InboxSyncService {
       start += pageSize;
     }
 
-    if (batch.isEmpty) {
-      return const SyncReport(
-        readCount: 0,
-        bookedCount: 0,
-        reviewCount: 0,
-        noticeCount: 0,
-        ignoredCount: 0,
-        joinedTransfers: 0,
-      );
-    }
+    if (batch.isEmpty) return SyncReport.empty;
 
-    // Process oldest first so proving layouts and transfer pairs see chronological order.
+    // Oldest first, so that a proving layout proves itself on old messages
+    // and the two sides of a transfer meet in order.
     batch.sort((a, b) => a.receivedAtMs.compareTo(b.receivedAtMs));
 
-    final report = await ingestMessages(batch, nowMs: nowMs);
+    final report = await ingestMessages(
+      batch,
+      nowMs: nowMs,
+      onProgress: onProgress,
+    );
 
     final newestMs = batch.last.receivedAtMs;
     if (newestMs > lastReadAt) {
@@ -96,16 +169,122 @@ class InboxSyncService {
     List<InboxSms> messages, {
     int? nowMs,
     String origin = MessageOrigin.inbox,
+    SyncProgress? onProgress,
   }) async {
-    final clock = nowMs ?? DateTime.now().millisecondsSinceEpoch;
-    final cash = await repos.accounts.ensureCashAccount(reader.primaryPack.currency);
+    final b = _Batch(
+      clock: nowMs ?? DateTime.now().millisecondsSinceEpoch,
+      origin: origin,
+    );
+    await _prepare(b, messages);
+
+    for (var start = 0; start < messages.length; start += chunkSize) {
+      final end = math.min(start + chunkSize, messages.length);
+      await repos.inTransaction((r) async {
+        _txn = r;
+        try {
+          await _loadKnownFingerprints(b, messages, start, end);
+          for (var i = start; i < end; i++) {
+            await _ingestOne(b, messages[i]);
+          }
+          await _saveCounters(b);
+        } finally {
+          _txn = null;
+        }
+      });
+      onProgress?.call(b.report(), end, messages.length);
+    }
+    return b.report();
+  }
+
+  String _fingerprint(String origin, InboxSms sms) =>
+      origin == MessageOrigin.inbox
+          ? inboxFingerprint(
+              sender: sms.sender,
+              receivedAtMs: sms.receivedAtMs,
+              body: sms.body,
+            )
+          : nonInboxFingerprint(origin: origin, body: sms.body);
+
+  /// Which messages of this part are already stored, in one query.
+  Future<void> _loadKnownFingerprints(
+    _Batch b,
+    List<InboxSms> messages,
+    int start,
+    int end,
+  ) async {
+    final prints = <String>[
+      for (var i = start; i < end; i++) _fingerprint(b.origin, messages[i]),
+    ];
+    if (prints.isEmpty) return;
+    final rows = await _r.exec.rawQuery(
+      'SELECT fingerprint FROM messages WHERE fingerprint IN '
+      '(${List.filled(prints.length, '?').join(',')})',
+      prints,
+    );
+    for (final row in rows) {
+      b.knownFingerprints.add(row['fingerprint'] as String);
+    }
+    b.fingerprintsLoaded = true;
+
+    // Read the new ones ahead, and ask once which of their references the
+    // ledger already holds. The same payment told twice joins its entry.
+    b.readAhead.clear();
+    final references = <String>{};
+    for (var i = start; i < end; i++) {
+      final fp = prints[i - start];
+      if (b.knownFingerprints.contains(fp) || b.readAhead.containsKey(fp)) {
+        continue;
+      }
+      final reading = _read(b, messages[i]);
+      b.readAhead[fp] = reading;
+      final ref = reading.reference;
+      if (ref != null && ref.isNotEmpty) references.add(ref);
+    }
+    final byReference = <String, Map<String, int>>{};
+    if (references.isNotEmpty) {
+      final found = await _r.exec.rawQuery(
+        'SELECT e.id AS entry_id, e.account_id AS account_id, '
+        'e.to_account_id AS to_account_id, '
+        'e.reference AS reference, m.layout AS layout '
+        'FROM entries e '
+        'INNER JOIN entry_messages em ON em.entry_id = e.id '
+        'INNER JOIN messages m ON m.id = em.message_id '
+        'WHERE e.deleted_at IS NULL AND e.reference IN '
+        '(${List.filled(references.length, '?').join(',')})',
+        references.toList(),
+      );
+      for (final row in found) {
+        final entries =
+            byReference.putIfAbsent(row['reference'] as String, () => {});
+        // The message's account is on one side of its entry or the other.
+        for (final side in [row['account_id'], row['to_account_id']]) {
+          if (side != null) {
+            entries['$side|${row['layout']}'] = row['entry_id'] as int;
+          }
+        }
+      }
+    }
+    b.entriesByReference = byReference;
+  }
+
+  Reading _read(_Batch b, InboxSms sms) => reader.read(
+        sender: sms.sender,
+        body: sms.body,
+        receivedAtMs: sms.receivedAtMs,
+        customSendersLower: b.customSendersLower,
+        rules: b.parsingRules,
+        taughtLayouts: b.taughtLayouts,
+      );
+
+  Future<void> _prepare(_Batch b, List<InboxSms> messages) async {
+    b.cash = await repos.accounts.ensureCashAccount(reader.primaryPack.currency);
 
     final askedAccounts = await repos.accounts.listAll(state: AccountState.asked);
-    final customSendersLower =
+    b.customSendersLower =
         askedAccounts.map((a) => a.provider.toLowerCase()).toSet();
 
     final storedRules = await repos.rules.listAll();
-    final parsingRules = storedRules
+    b.parsingRules = storedRules
         .map((r) => ParsingRule(
               provider: r.provider,
               sender: r.sender,
@@ -117,502 +296,767 @@ class InboxSyncService {
             ))
         .toList();
 
-    int readCount = 0;
-    int bookedCount = 0;
-    int reviewCount = 0;
-    int noticeCount = 0;
-    int ignoredCount = 0;
-    int joinedTransfers = 0;
+    final layouts = await repos.layouts.listAll();
+    b.taughtLayouts = templateLayoutsFrom(layouts);
+    for (final l in layouts) {
+      b.layoutRows[layoutKeyOf(l)] = l;
+    }
 
-    // Track recent transfer candidates for joining within 30 minutes.
-    final recentCandidates = <TransferCandidate>[];
-    final existingActive = await repos.entries.listActive();
-    for (final e in existingActive) {
-      if (e.accountId == null) continue;
-      if (e.kind == EntryKind.move || e.kind == EntryKind.spend) {
-        recentCandidates.add(TransferCandidate(
+    final heldRows = await repos.exec.rawQuery(
+      'SELECT DISTINCT account_id FROM messages '
+      'WHERE state = ? AND account_id IS NOT NULL',
+      [MessageState.notConfirmed],
+    );
+    for (final row in heldRows) {
+      b.heldAccountIds.add(row['account_id'] as int);
+    }
+    final reviewRows = await repos.exec.rawQuery(
+      'SELECT DISTINCT account_id FROM messages '
+      'WHERE state = ? AND account_id IS NOT NULL',
+      [MessageState.review],
+    );
+    for (final row in reviewRows) {
+      b.reviewAccountIds.add(row['account_id'] as int);
+    }
+
+    // One side of a transfer that still waits for its other side. Only the
+    // day before the batch can matter: the two sides join within 30 minutes.
+    int? earliest;
+    for (final m in messages) {
+      if (earliest == null || m.receivedAtMs < earliest) {
+        earliest = m.receivedAtMs;
+      }
+    }
+    if (earliest != null) {
+      final near = await repos.entries.listActive(
+        startMs: earliest - _dayMs,
+        kind: EntryKind.move,
+      );
+      for (final e in near) {
+        final out = e.accountId != null && e.toAccountId == null;
+        final into = e.accountId == null && e.toAccountId != null;
+        if (!out && !into) continue;
+        b.recentCandidates.add(TransferCandidate(
           id: e.id!,
-          accountId: e.accountId!,
+          accountId: out ? e.accountId! : e.toAccountId!,
           currency: e.currency,
           kind: e.kind,
-          isOutflow: e.toAccountId == null,
-          isUnsureBankTransfer: false,
+          isOutflow: out,
           amountMinor: e.amountMinor,
           feeMinor: e.feeMinor,
           occurredAtMs: e.occurredAt,
         ));
       }
-    }
 
-    for (final sms in messages) {
-      final fp = origin == MessageOrigin.inbox
-          ? inboxFingerprint(
-              sender: sms.sender,
-              receivedAtMs: sms.receivedAtMs,
-              body: sms.body,
-            )
-          : nonInboxFingerprint(origin: origin, body: sms.body);
-
-      if (await repos.messages.existsByFingerprint(fp)) {
-        continue;
-      }
-
-      readCount++;
-
-      var reading = reader.read(
-        sender: sms.sender,
-        body: sms.body,
-        receivedAtMs: sms.receivedAtMs,
-        customSendersLower: customSendersLower,
-        rules: parsingRules,
+      // And the bank transfers that still wait in Review. They are found
+      // again from the stored messages, so a transfer whose other side comes
+      // the next time the app opens is still joined.
+      final waiting = await repos.exec.query(
+        'messages',
+        where: 'state = ? AND received_at >= ? AND account_id IS NOT NULL',
+        whereArgs: [MessageState.review, earliest - _dayMs],
+        orderBy: 'received_at ASC, id ASC',
       );
-
-      final isPhoneSender = isPhoneNumberSender(sms.sender);
-      bool phoneSpoofKnownLayout = false;
-
-      if (reading.result == ParseResult.ignore) {
-        // M13: phone number sending a message that fits a known provider's incoming layout -> hold not_confirmed
-        if (isPhoneSender) {
-          final bodyReading = reader.readBodyWithoutSender(
-            body: sms.body,
-            receivedAtMs: sms.receivedAtMs,
-          );
-          if (bodyReading != null &&
-              bodyReading.result == ParseResult.money &&
-              bodyReading.direction == FlowDirection.inflow &&
-              bodyReading.amountMinor != null) {
-            reading = bodyReading;
-            phoneSpoofKnownLayout = true;
-          }
-        }
-        if (!phoneSpoofKnownLayout) {
-          ignoredCount++;
-          continue;
-        }
-      }
-
-      if (reading.result == ParseResult.notice) {
-        await repos.messages.insert(LedgerMessage(
-          fingerprint: fp,
-          sender: sms.sender,
-          body: sms.body,
-          receivedAt: sms.receivedAtMs,
-          state: MessageState.notice,
-          origin: origin,
-          layout: reading.layoutId,
-        ));
-        if (reading.amountMinor != null && reading.dueAtMs != null) {
-          await repos.plans.insert(Plan(
-            party: reading.party ?? sms.sender,
-            category: 'Bills',
-            kind: EntryKind.spend,
-            amountMinor: reading.amountMinor!,
-            rhythm: 'once',
-            nextAt: reading.dueAtMs!,
-            state: PlanState.active,
-            source: PlanSource.found,
-          ));
-        }
-        noticeCount++;
-        continue;
-      }
-
-      // Resolve or create the account for this reading
-      final currency = reading.currency ?? reader.primaryPack.currency;
-      final providerName = reading.provider ?? sms.sender;
-      final accType = reading.accountType ?? AccountType.bank;
-      final mask = reading.subAccountName ?? reading.accountMask ?? providerName;
-      final accName = reading.subAccountName ?? reading.accountName ?? providerName;
-      final accPurse = reading.subAccountPurse ?? Purse.personal;
-      final isUnknownAccount = reading.ask == AskReason.whoseAccount;
-
-      Account? account;
-      if (!isUnknownAccount) {
-        final existingAcc = await repos.accounts.getByProviderMask(providerName, mask);
-        if (existingAcc != null) {
-          account = existingAcc;
-        } else {
-          // Also try matching an existing account by provider & name (e.g. demo-month pre-seeded DBBL)
-          final allAccs = await repos.accounts.listAll();
-          final byName = allAccs.where(
-            (a) => reading.subAccountName != null
-                ? a.name.toLowerCase() == accName.toLowerCase()
-                : (a.provider.toLowerCase() == providerName.toLowerCase() ||
-                    a.name.toLowerCase() == accName.toLowerCase()),
-          );
-          if (byName.isNotEmpty) {
-            account = byName.first;
-          } else {
-            account = await repos.accounts.upsert(Account(
-              provider: providerName,
-              mask: mask,
-              name: accName,
-              type: accType,
-              currency: currency,
-              state: AccountState.active,
-              purse: accPurse,
-              balanceStepMinor: reading.balanceStepMinor,
-            ));
-          }
-        }
-      }
-
-      final isUnsure = reading.result == ParseResult.unsure;
-
-      // Check if an unsure bank transfer can auto-join with a matched move side
-      if (account != null &&
-          reading.amountMinor != null &&
-          (reading.kind == EntryKind.move ||
-              (isUnsure &&
-                  reading.direction == FlowDirection.outflow &&
-                  reading.ask == AskReason.whatFor))) {
-        final isOutflow = reading.direction == FlowDirection.outflow;
-        final pair = findTransferPair(
-          incoming: TransferCandidate(
-            id: -1,
-            accountId: account.id!,
-            currency: currency,
-            kind: reading.kind ?? EntryKind.spend,
-            isOutflow: isOutflow,
-            isUnsureBankTransfer: isUnsure && isOutflow,
-            amountMinor: reading.amountMinor!,
-            feeMinor: reading.feeMinor,
-            occurredAtMs: sms.receivedAtMs,
-          ),
-          existing: recentCandidates,
+      for (final raw in waiting) {
+        final m = LedgerMessage.fromMap(raw);
+        final reading = _read(
+          b,
+          InboxSms(sender: m.sender, body: m.body, receivedAtMs: m.receivedAt),
         );
-
-        if (pair.decision == PairDecision.autoJoin && pair.candidate != null) {
-          final targetId = pair.candidate!.id;
-          final msgId = await repos.messages.insert(LedgerMessage(
-            fingerprint: fp,
-            sender: sms.sender,
-            body: sms.body,
-            receivedAt: sms.receivedAtMs,
-            state: MessageState.booked,
-            origin: origin,
-            layout: reading.layoutId,
-            statedBalanceMinor: reading.balanceMinor,
-            accountId: account.id,
-          ));
-
-          // Update existing entry (or promote unsure review message to booked move)
-          final targetEntry = await repos.entries.getById(targetId);
-          if (targetEntry != null) {
-            final fromAccId = isOutflow ? account.id! : targetEntry.accountId;
-            final toAccId = isOutflow ? targetEntry.accountId : account.id!;
-            final fee = reading.feeMinor > targetEntry.feeMinor
-                ? reading.feeMinor
-                : targetEntry.feeMinor;
-            await repos.entries.updateFields(
-              targetId,
-              kind: EntryKind.move,
-              accountId: fromAccId,
-              toAccountId: toAccId,
-              feeMinor: fee,
-              updatedAt: clock,
-            );
-            await repos.messages.linkToEntry(targetId, msgId);
-            // Also mark any linked review message of targetEntry as booked
-            for (final m in await repos.messages.forEntry(targetId)) {
-              if (m.state == MessageState.review) {
-                await repos.messages.updateState(m.id!, MessageState.booked);
-                reviewCount = reviewCount > 0 ? reviewCount - 1 : 0;
-              }
-            }
-            recentCandidates.removeWhere((c) => c.id == targetId);
-            joinedTransfers++;
-            bookedCount++;
-            continue;
-          }
-        }
-      }
-
-      if (isUnsure) {
-        final msgId = await repos.messages.insert(LedgerMessage(
-          fingerprint: fp,
-          sender: sms.sender,
-          body: sms.body,
-          receivedAt: sms.receivedAtMs,
-          state: MessageState.review,
-          origin: origin,
-          layout: reading.layoutId,
-          statedBalanceMinor: reading.balanceMinor,
-          accountId: account?.id,
-        ));
-
-        // If this is an unsure bank transfer outflow on a known account, keep a
-        // tentative entry reference? Wait: unsure messages are NOT counted until
-        // answered, EXCEPT if a matching iBanking deposit arrives 1 minute later!
-        // Store a temporary candidate linked via negative/review handling:
-        if (account != null &&
-            reading.amountMinor != null &&
+        if (reading.result == ParseResult.unsure &&
             reading.direction == FlowDirection.outflow &&
-            reading.ask == AskReason.whatFor) {
-          // Track review-held bank transfer by inserting a pending review entry only if joined later.
-          // We track it with a synthetic candidate that materializes upon autoJoin.
-          _pendingReviewOutflows.add(_PendingReviewTransfer(
-            messageId: msgId,
-            accountId: account.id!,
-            currency: currency,
+            reading.ask == AskReason.whatFor &&
+            reading.amountMinor != null) {
+          b.pendingReviewOutflows.add(_PendingReviewTransfer(
+            messageId: m.id!,
+            accountId: m.accountId!,
+            currency: reading.currency ?? reader.primaryPack.currency,
             amountMinor: reading.amountMinor!,
             feeMinor: reading.feeMinor,
-            occurredAtMs: sms.receivedAtMs,
+            occurredAtMs: m.receivedAt,
             party: reading.party,
             reference: reading.reference,
           ));
         }
-        reviewCount++;
-        continue;
       }
+    }
+  }
 
-      // Check if this incoming `move` matches a pending review bank outflow (e.g. DBBL -> bKash 1 min apart!)
-      if (account != null &&
-          reading.kind == EntryKind.move &&
-          reading.direction == FlowDirection.inflow &&
-          reading.amountMinor != null) {
-        final match = _findPendingReviewOutflow(
-          toAccountId: account.id!,
-          currency: currency,
-          amountMinor: reading.amountMinor!,
+  /// Counters for screen 28. Every message read is either stored or not
+  /// kept. The booked and review counts cannot be added up for this: two
+  /// messages that join into one transfer are both kept.
+  Future<void> _saveCounters(_Batch b) async {
+    if (!b.countsAsRead) return;
+    final read = b.readCount - b.savedRead;
+    final ignored = b.ignoredCount - b.savedIgnored;
+    if (read == 0 && ignored == 0) return;
+    await _r.settings.incrementInt('messages_read', read);
+    await _r.settings.incrementInt('messages_kept', read - ignored);
+    await _r.settings.incrementInt('messages_not_kept', ignored);
+    b.savedRead = b.readCount;
+    b.savedIgnored = b.ignoredCount;
+  }
+
+  Future<void> _ingestOne(_Batch b, InboxSms sms, {String? from}) async {
+    final r = _r;
+    final origin = from ?? b.origin;
+    final clock = b.clock;
+    final fp = _fingerprint(origin, sms);
+
+    if (b.knownFingerprints.contains(fp)) return;
+    if (!b.fingerprintsLoaded && await r.messages.existsByFingerprint(fp)) {
+      return;
+    }
+    b.knownFingerprints.add(fp);
+
+    b.readCount++;
+
+    var reading = b.readAhead.remove(fp) ?? _read(b, sms);
+
+    final isPhoneSender = isPhoneNumberSender(sms.sender);
+    bool phoneSpoofKnownLayout = false;
+
+    if (reading.result == ParseResult.ignore) {
+      // A phone number sending a message that fits a known provider's
+      // incoming layout is held as not confirmed. Anything else is not kept.
+      if (isPhoneSender) {
+        final bodyReading = reader.readBodyWithoutSender(
+          body: sms.body,
           receivedAtMs: sms.receivedAtMs,
         );
-        if (match != null) {
-          _pendingReviewOutflows.remove(match);
-          final msgId = await repos.messages.insert(LedgerMessage(
-            fingerprint: fp,
-            sender: sms.sender,
-            body: sms.body,
-            receivedAt: sms.receivedAtMs,
-            state: MessageState.booked,
-            origin: origin,
-            layout: reading.layoutId,
-            statedBalanceMinor: reading.balanceMinor,
-            accountId: account.id,
-          ));
-          await repos.messages.updateState(match.messageId, MessageState.booked);
-          if (reviewCount > 0) reviewCount--;
-          await repos.entries.insert(
-            LedgerEntry(
-              kind: EntryKind.move,
-              amountMinor: match.amountMinor,
-              feeMinor: match.feeMinor + reading.feeMinor,
-              currency: currency,
-              accountId: match.accountId,
-              toAccountId: account.id,
-              party: 'Own ${account.name}',
-              occurredAt: match.occurredAtMs,
-              reference: reading.reference ?? match.reference,
-              source: EntrySource.sms,
-              createdAt: clock,
-              updatedAt: clock,
-            ),
-            messageIds: [match.messageId, msgId],
-          );
-          joinedTransfers++;
-          bookedCount++;
-          continue;
+        if (bodyReading != null &&
+            bodyReading.result == ParseResult.money &&
+            bodyReading.direction == FlowDirection.inflow &&
+            bodyReading.amountMinor != null) {
+          reading = bodyReading;
+          phoneSpoofKnownLayout = true;
         }
       }
-
-      // M13: Not-confirmed check for incoming money messages (phone spoof or balance does not follow on clean account)
-      if (!isUnsure &&
-          account != null &&
-          reading.direction == FlowDirection.inflow &&
-          reading.amountMinor != null) {
-        final ctx = await _accountBalanceContext(account, beforeMs: sms.receivedAtMs);
-        final eval = NotConfirmedEngine.evaluateIncoming(
-          senderIsPhoneNumber: phoneSpoofKnownLayout || isPhoneSender,
-          amountMinor: reading.amountMinor!,
-          feeMinor: reading.feeMinor,
-          printsMinor: reading.balanceMinor,
-          lastStatedMinor: ctx.lastStatedMinor,
-          countedSinceMinor: ctx.countedSinceMinor,
-          accountHasOpenGap: ctx.hasOpenGap,
-          balanceStepMinor: account.balanceStepMinor,
-        );
-        if (!eval.booked) {
-          await repos.messages.insert(LedgerMessage(
-            fingerprint: fp,
-            sender: sms.sender,
-            body: sms.body,
-            receivedAt: sms.receivedAtMs,
-            state: MessageState.notConfirmed,
-            origin: origin,
-            layout: reading.layoutId,
-            statedBalanceMinor: reading.balanceMinor,
-            accountId: account.id,
-          ));
-          reviewCount++;
-          continue;
-        }
+      if (!phoneSpoofKnownLayout) {
+        b.ignoredCount++;
+        return;
       }
+    }
 
-      // M13: Same payment twice — same account + same reference + same layout attaches to existing entry
-      if (!isUnsure &&
-          account != null &&
-          reading.reference != null &&
-          reading.reference!.isNotEmpty) {
-        final dupRows = await repos.ldb.db.rawQuery('''
-          SELECT e.id AS entry_id, m.layout AS msg_layout
-          FROM entries e
-          INNER JOIN entry_messages em ON em.entry_id = e.id
-          INNER JOIN messages m ON m.id = em.message_id
-          WHERE e.account_id = ? AND e.reference = ? AND e.deleted_at IS NULL
-        ''', [account.id, reading.reference]);
-        final sameLayout = dupRows.where(
-          (r) => (r['msg_layout'] as String?) == reading.layoutId,
-        );
-        if (sameLayout.isNotEmpty) {
-          final existingEntryId = sameLayout.first['entry_id'] as int;
-          final msgId = await repos.messages.insert(LedgerMessage(
-            fingerprint: fp,
-            sender: sms.sender,
-            body: sms.body,
-            receivedAt: sms.receivedAtMs,
-            state: MessageState.booked,
-            origin: origin,
-            layout: reading.layoutId,
-            statedBalanceMinor: reading.balanceMinor,
-            accountId: account.id,
-          ));
-          await repos.messages.linkToEntry(existingEntryId, msgId);
-          bookedCount++;
-          continue;
-        }
-      }
-
-      // Book normal money reading
-      final msgId = await repos.messages.insert(LedgerMessage(
+    if (reading.result == ParseResult.notice) {
+      await r.messages.insert(LedgerMessage(
         fingerprint: fp,
         sender: sms.sender,
         body: sms.body,
         receivedAt: sms.receivedAtMs,
-        state: MessageState.booked,
+        state: MessageState.notice,
+        origin: origin,
+        layout: reading.layoutId,
+      ));
+      if (reading.amountMinor != null && reading.dueAtMs != null) {
+        await r.plans.insert(Plan(
+          party: reading.party ?? sms.sender,
+          category: 'Bills',
+          kind: EntryKind.spend,
+          amountMinor: reading.amountMinor!,
+          rhythm: 'once',
+          nextAt: reading.dueAtMs!,
+          state: PlanState.active,
+          source: PlanSource.found,
+        ));
+      }
+      b.noticeCount++;
+      return;
+    }
+
+    // Resolve or create the account for this reading
+    final currency = reading.currency ?? reader.primaryPack.currency;
+    final providerName = reading.provider ?? sms.sender;
+    final accType = reading.accountType ?? AccountType.bank;
+    final mask = reading.subAccountName ?? reading.accountMask ?? providerName;
+    final accName = reading.subAccountName ?? reading.accountName ?? providerName;
+    final accPurse = reading.subAccountPurse ?? Purse.personal;
+    final isUnknownAccount = reading.ask == AskReason.whoseAccount;
+
+    Account? account;
+    final accountKey = '$providerName|$mask|$accName';
+    if (isUnknownAccount) {
+      // The user may have answered "Is this account yours?" for it already.
+      final answered = b.answeredAccounts.containsKey(accountKey)
+          ? b.answeredAccounts[accountKey]
+          : (b.answeredAccounts[accountKey] =
+              await r.accounts.getByProviderMask(providerName, mask));
+      if (answered != null) {
+        if (answered.state == AccountState.notMine ||
+            answered.state == AccountState.closed) {
+          b.ignoredCount++;
+          return;
+        }
+        if (answered.state == AccountState.active) {
+          account = answered;
+          reading = reading.copyWith(ask: AskReason.whatFor);
+        }
+      }
+    } else if (b.accountsByKey.containsKey(accountKey)) {
+      account = b.accountsByKey[accountKey];
+    } else {
+      final existingAcc = await r.accounts.getByProviderMask(providerName, mask);
+      if (existingAcc != null) {
+        account = existingAcc;
+      } else {
+        // Also match an account by provider and name: one made before its
+        // messages came (the demo month, an account added by hand). Such an
+        // account has no number of its own yet. Once it has one, a message
+        // that prints another number is another account at the same bank.
+        final allAccs = await r.accounts.listAll();
+        final printsNumber = reading.accountMask != null;
+        final byName = allAccs.where((a) {
+          if (reading.subAccountName != null) {
+            return a.name.toLowerCase() == accName.toLowerCase();
+          }
+          final same = a.provider.toLowerCase() == providerName.toLowerCase() ||
+              a.name.toLowerCase() == accName.toLowerCase();
+          if (!same) return false;
+          final noNumberYet = a.mask.toLowerCase() == a.provider.toLowerCase() ||
+              a.mask.toLowerCase() == a.name.toLowerCase();
+          return noNumberYet || !printsNumber;
+        });
+        if (byName.isNotEmpty) {
+          account = byName.first;
+          if (reading.subAccountName == null &&
+              printsNumber &&
+              account.mask != mask &&
+              await r.accounts.getByProviderMask(account.provider, mask) ==
+                  null) {
+            // Keep the number the bank prints for it.
+            await r.exec.update(
+              'accounts',
+              {'mask': mask},
+              where: 'id = ?',
+              whereArgs: [account.id],
+            );
+            account = account.copyWith(mask: mask);
+          }
+        } else {
+          account = await r.accounts.upsert(Account(
+            provider: providerName,
+            mask: mask,
+            name: accName,
+            type: accType,
+            currency: currency,
+            state: AccountState.active,
+            purse: accPurse,
+            balanceStepMinor: reading.balanceStepMinor,
+          ));
+        }
+      }
+      b.accountsByKey[accountKey] = account;
+    }
+
+    // The user said this account is not theirs, or that it is closed. Its
+    // messages are read and not kept.
+    if (account != null &&
+        (account.state == AccountState.notMine ||
+            account.state == AccountState.closed)) {
+      b.ignoredCount++;
+      return;
+    }
+
+    final isUnsure = reading.result == ParseResult.unsure;
+    final isMoney = reading.result == ParseResult.money;
+    final senderIsPhone = phoneSpoofKnownLayout || isPhoneSender;
+    final nobodyVouches =
+        origin == MessageOrigin.pasted || origin == MessageOrigin.shared;
+
+    // A layout that is still proving reads the message in full, and the
+    // message waits in Review with "Is this right?" until the layout has
+    // proved itself on this phone.
+    final layoutRow =
+        isMoney && !senderIsPhone ? await _layoutRow(b, reading) : null;
+    final proving = layoutRow != null && layoutRow.state == LayoutState.proving;
+
+    Future<int> store(String state) {
+      if (state == MessageState.review && account?.id != null) {
+        b.reviewAccountIds.add(account!.id!);
+      }
+      return r.messages.insert(LedgerMessage(
+        fingerprint: fp,
+        sender: sms.sender,
+        body: sms.body,
+        receivedAt: sms.receivedAtMs,
+        state: state,
         origin: origin,
         layout: reading.layoutId,
         statedBalanceMinor: reading.balanceMinor,
         accountId: account?.id,
       ));
+    }
+    if (account != null && reading.balanceMinor != null) {
+      b.noAnchorAccountIds.remove(account.id);
+    }
 
-      int? fromAccountId = account?.id;
-      int? toAccountId;
-      if (reading.isToCash) {
-        toAccountId = cash.id;
-      } else if (reading.isFromCash) {
-        fromAccountId = cash.id;
-        toAccountId = account?.id;
-      } else if (reading.secondaryAccountName != null &&
+    // The other side of a transfer that is already in the ledger.
+    if (!proving &&
+        account != null &&
+        reading.amountMinor != null &&
+        (reading.kind == EntryKind.move ||
+            (isUnsure &&
+                reading.direction == FlowDirection.outflow &&
+                reading.ask == AskReason.whatFor))) {
+      final isOutflow = reading.direction == FlowDirection.outflow;
+      final pair = findTransferPair(
+        incoming: TransferCandidate(
+          id: -1,
+          accountId: account.id!,
+          currency: currency,
+          kind: reading.kind ?? EntryKind.spend,
+          isOutflow: isOutflow,
+          isUnsureBankTransfer: isUnsure && isOutflow,
+          amountMinor: reading.amountMinor!,
+          feeMinor: reading.feeMinor,
+          occurredAtMs: sms.receivedAtMs,
+        ),
+        existing: b.recentCandidates,
+      );
+
+      if (pair.decision == PairDecision.autoJoin && pair.candidate != null) {
+        final targetId = pair.candidate!.id;
+        final targetEntry = await r.entries.getById(targetId);
+        if (targetEntry != null) {
+          final msgId = await store(MessageState.booked);
+          final targetAccountId =
+              targetEntry.accountId ?? targetEntry.toAccountId;
+          final fromAccId = isOutflow ? account.id! : targetAccountId;
+          final toAccId = isOutflow ? targetAccountId : account.id!;
+          final fee = reading.feeMinor > targetEntry.feeMinor
+              ? reading.feeMinor
+              : targetEntry.feeMinor;
+          await r.entries.updateFields(
+            targetId,
+            kind: EntryKind.move,
+            accountId: fromAccId,
+            toAccountId: toAccId,
+            feeMinor: fee,
+            updatedAt: clock,
+          );
+          await r.messages.linkToEntry(targetId, msgId);
+          b.forgetHistory();
+          // A review message of the entry it joined is answered by this.
+          for (final m in await r.messages.forEntry(targetId)) {
+            if (m.state == MessageState.review) {
+              await r.messages.updateState(m.id!, MessageState.booked);
+              if (b.reviewCount > 0) b.reviewCount--;
+            }
+          }
+          b.recentCandidates.removeWhere((c) => c.id == targetId);
+          b.joinedTransfers++;
+          b.bookedCount++;
+          return;
+        }
+      }
+    }
+
+    if (isUnsure) {
+      final msgId = await store(MessageState.review);
+
+      // An unsure bank transfer out is not counted until it is answered,
+      // unless the money arrives in another of the user's accounts within
+      // 30 minutes. Remember it for that.
+      if (account != null &&
+          reading.amountMinor != null &&
+          reading.direction == FlowDirection.outflow &&
+          reading.ask == AskReason.whatFor) {
+        b.pendingReviewOutflows.add(_PendingReviewTransfer(
+          messageId: msgId,
+          accountId: account.id!,
+          currency: currency,
+          amountMinor: reading.amountMinor!,
+          feeMinor: reading.feeMinor,
+          occurredAtMs: sms.receivedAtMs,
+          party: reading.party,
+          reference: reading.reference,
+        ));
+      }
+      b.reviewCount++;
+      return;
+    }
+
+    // Money arriving that matches a bank transfer waiting in Review.
+    if (!proving &&
+        account != null &&
+        reading.kind == EntryKind.move &&
+        reading.direction == FlowDirection.inflow &&
+        reading.amountMinor != null) {
+      final match = _findPendingReviewOutflow(
+        b,
+        toAccountId: account.id!,
+        currency: currency,
+        amountMinor: reading.amountMinor!,
+        receivedAtMs: sms.receivedAtMs,
+      );
+      if (match != null) {
+        b.pendingReviewOutflows.remove(match);
+        final msgId = await store(MessageState.booked);
+        await r.messages.updateState(match.messageId, MessageState.booked);
+        if (b.reviewCount > 0) b.reviewCount--;
+        await r.entries.insert(
+          LedgerEntry(
+            kind: EntryKind.move,
+            amountMinor: match.amountMinor,
+            feeMinor: match.feeMinor + reading.feeMinor,
+            currency: currency,
+            accountId: match.accountId,
+            toAccountId: account.id,
+            // The demo month names its own-account moves this way.
+            party: '$kOwnPartyPrefix${account.name}',
+            occurredAt: match.occurredAtMs,
+            reference: reading.reference ?? match.reference,
+            source: EntrySource.sms,
+            createdAt: clock,
+            updatedAt: clock,
+          ),
+          messageIds: [match.messageId, msgId],
+        );
+        b.forgetHistory();
+        b.joinedTransfers++;
+        b.bookedCount++;
+        return;
+      }
+    }
+
+    // Where this message stands against the last printed balance.
+    _Chain? chain;
+    int delta = 0;
+    bool? agreement;
+    final needsChain = account != null &&
+        reading.amountMinor != null &&
+        (proving ||
+            nobodyVouches ||
+            reading.direction == FlowDirection.inflow);
+    if (needsChain) {
+      chain = await _chain(b, account, beforeMs: sms.receivedAtMs);
+      delta = _readingDelta(b, reading, account);
+      agreement = _agreement(chain, reading, account, delta);
+    }
+
+    // Not confirmed: money in from a phone number, or with a balance that
+    // does not follow on an account whose balances have added up so far.
+    if (chain != null &&
+        account != null &&
+        reading.direction == FlowDirection.inflow) {
+      NotConfirmedEvaluation evaluate(bool hasOpenGap) =>
+          NotConfirmedEngine.evaluateIncoming(
+            senderIsPhoneNumber: senderIsPhone,
+            amountMinor: reading.amountMinor!,
+            feeMinor: reading.feeMinor,
+            printsMinor: reading.balanceMinor,
+            lastStatedMinor: chain!.anchorBalanceMinor,
+            countedSinceMinor: chain.countedSinceMinor,
+            accountHasOpenGap: hasOpenGap,
+            balanceStepMinor: account!.balanceStepMinor,
+          );
+      var eval = evaluate(false);
+      if (!eval.booked &&
+          eval.reasons.contains(NotConfirmedReason.balanceDoesNotFollow) &&
+          await _hasOpenGap(b, account, beforeMs: sms.receivedAtMs)) {
+        // Where messages already go missing, the difference is a gap.
+        eval = evaluate(true);
+      }
+      var hold = !eval.booked;
+      if (!hold && nobodyVouches && agreement != true) {
+        // Nobody vouches for pasted or shared text. Money in is counted
+        // only when its balance follows or it closes a gap.
+        hold = !await _closesGap(
+          account,
+          atMs: sms.receivedAtMs,
+          deltaMinor: delta,
+        );
+      }
+      if (hold) {
+        await store(MessageState.notConfirmed);
+        b.heldAccountIds.add(account.id!);
+        if (proving && agreement == false) {
+          await _recordProving(b, layoutRow, agreed: false);
+        }
+        b.reviewCount++;
+        b.notConfirmedCount++;
+        return;
+      }
+    }
+
+    // Pasted or shared money out that does not fit the balance goes to
+    // Review, with everything filled in.
+    if (nobodyVouches &&
+        isMoney &&
+        account != null &&
+        reading.direction == FlowDirection.outflow &&
+        agreement == false &&
+        !await _closesGap(account, atMs: sms.receivedAtMs, deltaMinor: delta)) {
+      await store(MessageState.review);
+      b.reviewCount++;
+      b.waitingCount++;
+      return;
+    }
+
+    if (proving) {
+      final next = await _recordProving(b, layoutRow, agreed: agreement);
+      if (next.state == LayoutState.proving) {
+        final msgId = await store(MessageState.review);
+        b.waitingIds.add(msgId);
+        b.reviewCount++;
+        b.waitingCount++;
+        return;
+      }
+      // Proved by this message. What waited and agreed is counted at once.
+      await _releaseWaiting(b, next);
+    }
+
+    final msgId = await store(MessageState.booked);
+    await _bookReading(
+      b,
+      messageId: msgId,
+      reading: reading,
+      account: account,
+      receivedAtMs: sms.receivedAtMs,
+      senderIsPhone: isPhoneSender,
+    );
+    b.bookedCount++;
+  }
+
+  // ---------------------------------------------------------------------
+  // Counting a reading
+  // ---------------------------------------------------------------------
+
+  /// Makes the entry for [reading], whose message [messageId] is already
+  /// stored as booked. A second message about a payment that is already in
+  /// the ledger joins that entry and makes no new one.
+  Future<int> _bookReading(
+    _Batch b, {
+    required int messageId,
+    required Reading reading,
+    required Account? account,
+    required int receivedAtMs,
+    bool senderIsPhone = false,
+  }) async {
+    final r = _r;
+    final clock = b.clock;
+    final currency = reading.currency ?? reader.primaryPack.currency;
+
+    // The same payment twice: same account, same reference, same layout.
+    final reference = reading.reference;
+    final referenceKey = '${account?.id}|${reading.layoutId}';
+    if (account != null && reference != null && reference.isNotEmpty) {
+      int? existingEntryId;
+      final known = b.entriesByReference;
+      if (known != null) {
+        existingEntryId = known[reference]?[referenceKey];
+      } else {
+        final dupRows = await r.exec.rawQuery('''
+          SELECT e.id AS entry_id, m.layout AS msg_layout
+          FROM entries e
+          INNER JOIN entry_messages em ON em.entry_id = e.id
+          INNER JOIN messages m ON m.id = em.message_id
+          WHERE (e.account_id = ? OR e.to_account_id = ?)
+            AND e.reference = ? AND e.deleted_at IS NULL AND m.id != ?
+        ''', [account.id, account.id, reference, messageId]);
+        for (final row in dupRows) {
+          if ((row['msg_layout'] as String?) == reading.layoutId) {
+            existingEntryId = row['entry_id'] as int;
+            break;
+          }
+        }
+      }
+      if (existingEntryId != null) {
+        await r.messages.linkToEntry(existingEntryId, messageId);
+        return existingEntryId;
+      }
+    }
+
+    // A fee that arrives as its own message is the charge of the transfer
+    // just before it on the same account.
+    if (reading.kind == _chargeKind && account != null) {
+      final rows = await r.exec.query(
+        'entries',
+        where: 'account_id = ? AND occurred_at <= ? AND occurred_at >= ? '
+            "AND kind IN (?, ?) AND (category IS NULL OR category != ?) "
+            'AND deleted_at IS NULL',
+        whereArgs: [
+          account.id,
+          receivedAtMs,
+          receivedAtMs - 2 * 60 * 1000,
+          EntryKind.move,
+          EntryKind.spend,
+          _chargesCategory,
+        ],
+        orderBy: 'occurred_at DESC, id DESC',
+        limit: 1,
+      );
+      if (rows.isNotEmpty) {
+        final transfer = LedgerEntry.fromMap(rows.first);
+        await r.entries.updateFields(
+          transfer.id!,
+          feeMinor: transfer.feeMinor + (reading.amountMinor ?? 0),
+          updatedAt: clock,
+        );
+        await r.messages.linkToEntry(transfer.id!, messageId);
+        b.forgetHistory();
+        return transfer.id!;
+      }
+    }
+
+    final placed = _place(b, reading, account);
+    int? fromAccountId = placed.fromId;
+    int? toAccountId = placed.toId;
+    if (placed.needsSecondAccount) {
+      if (reading.secondaryAccountName != null &&
           reading.secondaryAccountType != null) {
-        final secAcc = await _ensureSubAccount(
+        toAccountId = (await _ensureSubAccount(
           name: reading.secondaryAccountName!,
           type: reading.secondaryAccountType!,
           currency: currency,
-        );
-        toAccountId = secAcc.id;
-      } else if (reading.kind == EntryKind.borrowed &&
-          reading.fromProvider != null) {
-        final creditAcc = await _ensureSubAccount(
+        ))
+            .id;
+      } else if (reading.kind == EntryKind.borrowed) {
+        toAccountId = (await _ensureSubAccount(
           name: reading.fromProvider!,
           type: AccountType.credit,
           currency: currency,
-        );
-        toAccountId = creditAcc.id;
-      } else if (reading.kind == EntryKind.repaid &&
-          reading.toProvider != null) {
-        final creditAcc = await _ensureSubAccount(
+        ))
+            .id;
+      } else {
+        toAccountId = (await _ensureSubAccount(
           name: reading.toProvider!,
           type: AccountType.credit,
           currency: currency,
-        );
-        toAccountId = creditAcc.id;
+        ))
+            .id;
       }
-
-      final category = reading.categoryHint ??
-          (reading.party != null
-              ? reader.primaryPack.categoryForParty(reading.party!)
-              : null);
-
-      final entryId = await repos.entries.insert(
-        LedgerEntry(
-          kind: reading.kind ?? EntryKind.spend,
-          amountMinor: reading.amountMinor ?? 0,
-          feeMinor: reading.feeMinor,
-          currency: currency,
-          accountId: fromAccountId,
-          toAccountId: toAccountId,
-          party: reading.party,
-          category: category,
-          occurredAt: sms.receivedAtMs,
-          reference: reading.reference,
-          source: EntrySource.sms,
-          purse: account?.purse ?? Purse.personal,
-          createdAt: clock,
-          updatedAt: clock,
-        ),
-        messageIds: [msgId],
-      );
-
-      if (reading.kind == EntryKind.move &&
-          !reading.isToCash &&
-          !reading.isFromCash &&
-          account != null) {
-        recentCandidates.add(TransferCandidate(
-          id: entryId,
-          accountId: account.id!,
-          currency: currency,
-          kind: EntryKind.move,
-          isOutflow: reading.direction == FlowDirection.outflow,
-          amountMinor: reading.amountMinor ?? 0,
-          feeMinor: reading.feeMinor,
-          occurredAtMs: sms.receivedAtMs,
-        ));
-      }
-
-      // M13: Settle any held not_confirmed messages on this account when a real-sender balance arrives
-      if (!isPhoneSender &&
-          account != null &&
-          reading.balanceMinor != null) {
-        await _settleHeldMessagesForAccount(
-          account: account,
-          nextBalanceMinor: reading.balanceMinor!,
-          nextReceivedAtMs: sms.receivedAtMs,
-          clock: clock,
-        );
-      }
-
-      bookedCount++;
     }
 
-    // Update settings counters (messages read, kept, not kept)
-    final kept = bookedCount + reviewCount + noticeCount;
-    await repos.settings.incrementInt('messages_read', readCount);
-    await repos.settings.incrementInt('messages_kept', kept);
-    await repos.settings.incrementInt('messages_not_kept', ignoredCount);
+    final isCharge = reading.kind == _chargeKind;
+    final category = isCharge
+        ? _chargesCategory
+        : reading.categoryHint ??
+            (reading.party != null
+                ? reader.primaryPack.categoryForParty(reading.party!)
+                : null);
 
-    return SyncReport(
-      readCount: readCount,
-      bookedCount: bookedCount,
-      reviewCount: reviewCount,
-      noticeCount: noticeCount,
-      ignoredCount: ignoredCount,
-      joinedTransfers: joinedTransfers,
+    final entry = LedgerEntry(
+      kind: isCharge ? EntryKind.spend : (reading.kind ?? EntryKind.spend),
+      amountMinor: reading.amountMinor ?? 0,
+      feeMinor: reading.feeMinor,
+      currency: currency,
+      accountId: fromAccountId,
+      toAccountId: toAccountId,
+      party: reading.party,
+      personId: reading.personId,
+      category: category,
+      occurredAt: receivedAtMs,
+      reference: reading.reference,
+      source: EntrySource.sms,
+      purse: account?.purse ?? Purse.personal,
+      createdAt: clock,
+      updatedAt: clock,
     );
+    final entryId = await r.entries.insert(entry, messageIds: [messageId]);
+    if (account != null && reference != null && reference.isNotEmpty) {
+      b.entriesByReference
+          ?.putIfAbsent(reference, () => {})[referenceKey] = entryId;
+    }
+
+    if (reading.kind == EntryKind.move &&
+        !reading.isToCash &&
+        !reading.isFromCash &&
+        account != null) {
+      b.recentCandidates.add(TransferCandidate(
+        id: entryId,
+        accountId: account.id!,
+        currency: currency,
+        kind: EntryKind.move,
+        isOutflow: reading.direction == FlowDirection.outflow,
+        amountMinor: reading.amountMinor ?? 0,
+        feeMinor: reading.feeMinor,
+        occurredAtMs: receivedAtMs,
+      ));
+    }
+
+    // A message held as not confirmed on this account is settled by the
+    // next balance from the real sender.
+    if (!senderIsPhone &&
+        account != null &&
+        reading.balanceMinor != null &&
+        b.heldAccountIds.contains(account.id)) {
+      await _settleHeldMessagesForAccount(
+        b,
+        account: account,
+        nextBalanceMinor: reading.balanceMinor!,
+        nextReceivedAtMs: receivedAtMs,
+      );
+    }
+
+    await _raiseQuestions(b, entry.copyWith(id: entryId));
+    return entryId;
   }
 
-  final List<_PendingReviewTransfer> _pendingReviewOutflows = [];
+  static const String _chargeKind = 'charge';
+  static const String _chargesCategory = 'Charges';
+
+  /// Which side of the entry the message's own account is on.
+  _Placement _place(_Batch b, Reading reading, Account? account) {
+    final own = account?.id;
+    if (reading.isToCash) {
+      return _Placement(fromId: own, toId: b.cash.id);
+    }
+    if (reading.isFromCash) {
+      return _Placement(fromId: b.cash.id, toId: own);
+    }
+    if (reading.secondaryAccountName != null &&
+        reading.secondaryAccountType != null) {
+      return _Placement(fromId: own, needsSecondAccount: true);
+    }
+    if (reading.kind == EntryKind.borrowed && reading.fromProvider != null) {
+      return _Placement(fromId: own, needsSecondAccount: true);
+    }
+    if (reading.kind == EntryKind.repaid && reading.toProvider != null) {
+      return _Placement(fromId: own, needsSecondAccount: true);
+    }
+    if (reading.kind == EntryKind.move &&
+        reading.direction == FlowDirection.inflow) {
+      // Money that came in from the user's own account elsewhere, whose
+      // other side has not been seen. The account is where it arrived.
+      return _Placement(toId: own);
+    }
+    return _Placement(fromId: own);
+  }
+
+  /// What counting [reading] would change on its own account.
+  int _readingDelta(_Batch b, Reading reading, Account account) {
+    final placed = _place(b, reading, account);
+    return entryDeltaForAccount(
+      EntryRecord(
+        id: -1,
+        kind: reading.kind == _chargeKind
+            ? EntryKind.spend
+            : (reading.kind ?? EntryKind.spend),
+        amountMinor: reading.amountMinor ?? 0,
+        feeMinor: reading.feeMinor,
+        currency: reading.currency ?? account.currency,
+        accountId: placed.fromId,
+        toAccountId: placed.needsSecondAccount ? -1 : placed.toId,
+        occurredAtMs: 0,
+        source: EntrySource.sms,
+      ),
+      account.id!,
+      accountType: account.type,
+    );
+  }
 
   Future<Account> _ensureSubAccount({
     required String name,
     required String type,
     required String currency,
   }) async {
-    final allAccs = await repos.accounts.listAll();
+    final allAccs = await _r.accounts.listAll();
     final match = allAccs.where(
       (a) => a.name.toLowerCase() == name.toLowerCase(),
     );
     if (match.isNotEmpty) return match.first;
-    return repos.accounts.upsert(Account(
+    return _r.accounts.upsert(Account(
       provider: name,
       mask: name,
       name: name,
@@ -622,43 +1066,302 @@ class InboxSyncService {
     ));
   }
 
-  Future<({int? lastStatedMinor, int? lastStatedAtMs, int? lastStatedMsgId, int countedSinceMinor, bool hasOpenGap})>
-      _accountBalanceContext(
+  // ---------------------------------------------------------------------
+  // Proving
+  // ---------------------------------------------------------------------
+
+  /// The stored row of the layout that read [reading]. A pack layout gets its
+  /// row the first time it reads a message: tested for a tested pack,
+  /// proving for the others.
+  Future<StoredLayout?> _layoutRow(_Batch b, Reading reading) async {
+    final id = reading.layoutId;
+    if (id == null || id.isEmpty) return null;
+    final known = b.layoutRows[id];
+    if (known != null) return known;
+    if (id.startsWith('taught:')) return null;
+
+    final cut = id.indexOf('_');
+    if (cut <= 0) return null;
+    final packId = id.substring(0, cut);
+    final packs = PackRegistry.all.where((p) => p.id == packId);
+    if (packs.isEmpty) return null;
+    final pack = packs.first;
+    if (pack.trust == PackTrust.learning) return null;
+
+    final row = StoredLayout(
+      country: pack.id,
+      provider: reading.provider ?? '',
+      sender: '',
+      template: id,
+      kind: reading.kind ?? '',
+      direction: reading.direction == FlowDirection.inflow ? 'in' : 'out',
+      origin: LayoutOrigin.pack,
+      state: pack.trust == PackTrust.tested
+          ? LayoutState.tested
+          : LayoutState.proving,
+      createdAt: b.clock,
+    );
+    final rowId = await _r.layouts.insert(row);
+    final saved = StoredLayout.fromMap({...row.toMap(), 'id': rowId});
+    b.layoutRows[id] = saved;
+    return saved;
+  }
+
+  /// Moves a proving layout's count on: [agreed] true adds one, false
+  /// starts again, null leaves it. Returns the row as it is now.
+  Future<StoredLayout> _recordProving(
+    _Batch b,
+    StoredLayout row, {
+    required bool? agreed,
+  }) async {
+    var state = LayoutProvingState(state: row.state, agreedInARow: row.agreed);
+    if (agreed == true) {
+      state = LayoutProvingEngine.recordAgreement(state);
+    } else if (agreed == false) {
+      state = LayoutProvingEngine.recordDisagreementOrCorrection(state);
+    }
+    if (state.state == row.state && state.agreedInARow == row.agreed) {
+      return row;
+    }
+    await _r.layouts.updateState(
+      row.id!,
+      state: state.state,
+      agreed: state.agreedInARow,
+    );
+    final next = StoredLayout.fromMap({
+      ...row.toMap(),
+      'state': state.state,
+      'agreed': state.agreedInARow,
+    });
+    b.layoutRows[layoutKeyOf(next)] = next;
+    return next;
+  }
+
+  /// Counts the messages of a layout that has just proved itself, for those
+  /// whose printed balance agreed. The others keep their question.
+  Future<void> _releaseWaiting(_Batch b, StoredLayout row) async {
+    final r = _r;
+    final rows = await r.exec.query(
+      'messages',
+      where: 'state = ? AND layout = ?',
+      whereArgs: [MessageState.review, layoutKeyOf(row)],
+      orderBy: 'received_at ASC, id ASC',
+    );
+    for (final raw in rows) {
+      final m = LedgerMessage.fromMap(raw);
+      if (m.accountId == null) continue;
+      final reading = _waitingReading(b, m);
+      if (reading == null) continue;
+      final account = await r.accounts.getById(m.accountId!);
+      if (account == null) continue;
+      final chain = await _chain(
+        b,
+        account,
+        beforeMs: m.receivedAt,
+        beforeId: m.id,
+      );
+      final delta = _readingDelta(b, reading, account);
+      if (_agreement(chain, reading, account, delta) != true) continue;
+
+      await r.messages.updateState(m.id!, MessageState.booked);
+      b.waitingCache.remove(m.id);
+      await _bookReading(
+        b,
+        messageId: m.id!,
+        reading: reading,
+        account: account,
+        receivedAtMs: m.receivedAt,
+      );
+      b.bookedCount++;
+      if (b.waitingIds.remove(m.id)) {
+        if (b.reviewCount > 0) b.reviewCount--;
+        if (b.waitingCount > 0) b.waitingCount--;
+      }
+    }
+  }
+
+  /// The reading of a stored message that waits with every answer filled
+  /// in, or null when the message is an unsure one with a question of its
+  /// own.
+  Reading? _waitingReading(_Batch b, LedgerMessage m) {
+    if (b.waitingCache.containsKey(m.id)) return b.waitingCache[m.id];
+    final reading = _storedReading(b, m);
+    final waiting =
+        reading.result == ParseResult.money && reading.amountMinor != null
+            ? reading
+            : null;
+    if (m.id != null) b.waitingCache[m.id!] = waiting;
+    return waiting;
+  }
+
+  /// A stored message read again, whatever it reads as.
+  Reading _storedReading(_Batch b, LedgerMessage m) {
+    var reading = reader.read(
+      sender: m.sender,
+      body: m.body,
+      receivedAtMs: m.receivedAt,
+      customSendersLower: b.customSendersLower,
+      rules: b.parsingRules,
+      taughtLayouts: b.taughtLayouts,
+    );
+    // Text that came with no sender, or from a phone number that copies a
+    // provider's wording, is read by its body alone.
+    if (reading.result != ParseResult.money &&
+        (m.origin != MessageOrigin.inbox || isPhoneNumberSender(m.sender))) {
+      reading = reader.readBodyWithoutSender(
+            body: m.body,
+            receivedAtMs: m.receivedAt,
+          ) ??
+          reading;
+    }
+    // The account is known by now: only what the money was for is open.
+    if (reading.ask == AskReason.whoseAccount && m.accountId != null) {
+      reading = reading.copyWith(ask: AskReason.whatFor);
+    }
+    return reading;
+  }
+
+  /// Whether the balance [reading] prints follows from the chain. Null when
+  /// it prints none, or there is no earlier balance to compare with.
+  bool? _agreement(_Chain chain, Reading reading, Account account, int delta) {
+    final prints = reading.balanceMinor;
+    final last = chain.anchorBalanceMinor;
+    if (prints == null || last == null) return null;
+    final expected = last + chain.countedSinceMinor + delta;
+    final step = math.max(account.balanceStepMinor, reading.balanceStepMinor);
+    final diff = (expected - prints).abs();
+    return step > 1 ? diff < step : diff == 0;
+  }
+
+  /// The last printed balance on [account] at or before a time, and what has
+  /// been counted on the account since. A message that waits for "Is this
+  /// right?" is part of the chain as if it were counted.
+  Future<_Chain> _chain(
+    _Batch b,
     Account account, {
     required int beforeMs,
+    int? beforeId,
   }) async {
-    final accMsgs = (await repos.messages.listForAccount(
-      account.id!,
-      withBalanceOnly: true,
-    ))
-        .where((m) => m.state == MessageState.booked && m.receivedAt <= beforeMs)
-        .toList();
-    if (accMsgs.isEmpty) {
-      return (
-        lastStatedMinor: null,
-        lastStatedAtMs: null,
-        lastStatedMsgId: null,
-        countedSinceMinor: 0,
-        hasOpenGap: false,
+    final r = _r;
+    final accountId = account.id!;
+    if (beforeId == null && b.noAnchorAccountIds.contains(accountId)) {
+      return const _Chain();
+    }
+
+    LedgerMessage? anchor;
+    // What the waiting messages with no balance of their own would change,
+    // with the time of each.
+    final waitingDeltas = <(int, int)>[];
+    if (beforeId == null && !b.reviewAccountIds.contains(accountId)) {
+      // Nothing waits on this account: the last counted balance is the one.
+      final rows = await r.exec.query(
+        'messages',
+        where: 'account_id = ? AND received_at <= ? '
+            'AND stated_balance_minor IS NOT NULL AND state = ?',
+        whereArgs: [accountId, beforeMs, MessageState.booked],
+        orderBy: 'received_at DESC, id DESC',
+        limit: 1,
+      );
+      if (rows.isNotEmpty) anchor = LedgerMessage.fromMap(rows.first);
+    } else {
+      const page = 20;
+      var offset = 0;
+      scan:
+      while (true) {
+        final rows = await r.exec.query(
+          'messages',
+          where: beforeId == null
+              ? 'account_id = ? AND received_at <= ? '
+                  'AND (stated_balance_minor IS NOT NULL OR state = ?) '
+                  'AND state IN (?, ?)'
+              : 'account_id = ? AND (received_at < ? OR '
+                  '(received_at = ? AND id < ?)) '
+                  'AND (stated_balance_minor IS NOT NULL OR state = ?) '
+                  'AND state IN (?, ?)',
+          whereArgs: beforeId == null
+              ? [
+                  accountId,
+                  beforeMs,
+                  MessageState.review,
+                  MessageState.booked,
+                  MessageState.review,
+                ]
+              : [
+                  accountId,
+                  beforeMs,
+                  beforeMs,
+                  beforeId,
+                  MessageState.review,
+                  MessageState.booked,
+                  MessageState.review,
+                ],
+          orderBy: 'received_at DESC, id DESC',
+          limit: page,
+          offset: offset,
+        );
+        for (final raw in rows) {
+          final m = LedgerMessage.fromMap(raw);
+          if (m.state == MessageState.booked) {
+            if (m.statedBalanceMinor == null) continue;
+            anchor = m;
+            break scan;
+          }
+          final waiting = _waitingReading(b, m);
+          if (waiting == null) continue;
+          if (m.statedBalanceMinor != null) {
+            anchor = m;
+            break scan;
+          }
+          waitingDeltas.add((m.receivedAt, _readingDelta(b, waiting, account)));
+        }
+        if (rows.length < page) break;
+        offset += page;
+      }
+    }
+
+    if (anchor == null) {
+      if (beforeId == null && waitingDeltas.isEmpty) {
+        b.noAnchorAccountIds.add(accountId);
+      }
+      return const _Chain();
+    }
+
+    // A printed balance already holds everything that happened in the same
+    // minute, so only what came after it is added. The entries below follow
+    // the same rule.
+    int waitingDelta = 0;
+    for (final (at, delta) in waitingDeltas) {
+      if (at > anchor.receivedAt) waitingDelta += delta;
+    }
+
+    // What was counted after the anchor. The anchor's own entry is already
+    // in its balance.
+    final entryRows = await r.exec.rawQuery(
+      'SELECT * FROM entries WHERE (account_id = ? OR to_account_id = ?) '
+      'AND occurred_at > ? AND occurred_at <= ? '
+      'AND ${EntryRepository.activeLeafWhere} '
+      'AND id NOT IN '
+      '(SELECT entry_id FROM entry_messages WHERE message_id = ?)',
+      [accountId, accountId, anchor.receivedAt, beforeMs, anchor.id],
+    );
+    int counted = 0;
+    for (final raw in entryRows) {
+      counted += entryDeltaForAccount(
+        _record(LedgerEntry.fromMap(raw)),
+        accountId,
+        accountType: account.type,
       );
     }
 
-    final latest = accMsgs.last;
-    final allEntries = await repos.entries.listActive(accountId: account.id);
-    final linkRows = await repos.ldb.db.query('entry_messages');
-    final entryIdsByMsg = <int, Set<int>>{};
-    for (final r in linkRows) {
-      entryIdsByMsg
-          .putIfAbsent(r['message_id'] as int, () => <int>{})
-          .add(r['entry_id'] as int);
-    }
-    final latestLinked = entryIdsByMsg[latest.id!] ?? const <int>{};
+    return _Chain(
+      anchorBalanceMinor: anchor.statedBalanceMinor,
+      anchorAtMs: anchor.receivedAt,
+      countedSinceMinor: counted + waitingDelta,
+    );
+  }
 
-    int countedSince = 0;
-    final entryRecs = <EntryRecord>[];
-    for (final e in allEntries) {
-      final rec = EntryRecord(
-        id: e.id!,
+  static EntryRecord _record(LedgerEntry e) => EntryRecord(
+        id: e.id ?? -1,
         kind: e.kind,
         amountMinor: e.amountMinor,
         feeMinor: e.feeMinor,
@@ -673,25 +1376,33 @@ class InboxSyncService {
         source: e.source,
         purse: e.purse,
       );
-      entryRecs.add(rec);
-      if (e.occurredAt > latest.receivedAt &&
-          e.occurredAt <= beforeMs &&
-          !latestLinked.contains(e.id)) {
-        countedSince +=
-            entryDeltaForAccount(rec, account.id!, accountType: account.type);
-      }
-    }
 
-    final msgRecs = accMsgs
-        .map((m) => BalanceMessageRecord(
-              id: m.id!,
-              accountId: m.accountId!,
-              receivedAtMs: m.receivedAt,
-              statedBalanceMinor: m.statedBalanceMinor!,
-              state: m.state,
-            ))
+  // ---------------------------------------------------------------------
+  // Gaps
+  // ---------------------------------------------------------------------
+
+  Future<List<ComputedCheck>> _checksFor(
+    Account account, {
+    int? beforeMs,
+  }) async {
+    final r = _r;
+    final accMsgs = (await r.messages.listForAccount(
+      account.id!,
+      withBalanceOnly: true,
+    ))
+        .where((m) => beforeMs == null || m.receivedAt <= beforeMs)
         .toList();
-    final checks = BalanceCheckEngine.checkAccount(
+    if (accMsgs.length < 2) return const [];
+
+    final allEntries = await r.entries.listActive(accountId: account.id);
+    final linkRows = await r.exec.query('entry_messages');
+    final entryIdsByMsg = <int, Set<int>>{};
+    for (final row in linkRows) {
+      entryIdsByMsg
+          .putIfAbsent(row['message_id'] as int, () => <int>{})
+          .add(row['entry_id'] as int);
+    }
+    return BalanceCheckEngine.checkAccount(
       account: AccountInfo(
         id: account.id!,
         name: account.name,
@@ -703,90 +1414,133 @@ class InboxSyncService {
         purse: account.purse,
         balanceStepMinor: account.balanceStepMinor,
       ),
-      allEntries: entryRecs,
-      allMessages: msgRecs,
+      allEntries: allEntries.map(_record).toList(),
+      allMessages: accMsgs
+          .map((m) => BalanceMessageRecord(
+                id: m.id!,
+                accountId: m.accountId!,
+                receivedAtMs: m.receivedAt,
+                statedBalanceMinor: m.statedBalanceMinor!,
+                state: m.state,
+              ))
+          .toList(),
       entryIdsByMessage: entryIdsByMsg,
-    );
-    final hasOpenGap = checks.any((c) => c.state == CheckState.open);
-
-    return (
-      lastStatedMinor: latest.statedBalanceMinor,
-      lastStatedAtMs: latest.receivedAt,
-      lastStatedMsgId: latest.id,
-      countedSinceMinor: countedSince,
-      hasOpenGap: hasOpenGap,
     );
   }
 
-  Future<void> _settleHeldMessagesForAccount({
+  /// Whether the account already has a gap that nothing explains. Worked
+  /// out only when a balance does not follow, because it reads the whole
+  /// account.
+  Future<bool> _hasOpenGap(
+    _Batch b,
+    Account account, {
+    required int beforeMs,
+  }) async {
+    if (b.openGapAccountIds.contains(account.id)) return true;
+    final checks = await _checksFor(account, beforeMs: beforeMs);
+    final open = checks.any((c) => c.state == CheckState.open);
+    if (open) b.openGapAccountIds.add(account.id!);
+    return open;
+  }
+
+  /// Whether an entry of [deltaMinor] at [atMs] is exactly what an open gap
+  /// on the account is missing.
+  Future<bool> _closesGap(
+    Account account, {
+    required int atMs,
+    required int deltaMinor,
+  }) async {
+    final checks = await _checksFor(account);
+    return checks.any((c) =>
+        c.state == CheckState.open &&
+        c.fromAtMs <= atMs &&
+        atMs <= c.toAtMs &&
+        c.gapMinor == -deltaMinor);
+  }
+
+  // ---------------------------------------------------------------------
+  // Not confirmed
+  // ---------------------------------------------------------------------
+
+  Future<void> _settleHeldMessagesForAccount(
+    _Batch b, {
     required Account account,
     required int nextBalanceMinor,
     required int nextReceivedAtMs,
-    required int clock,
   }) async {
-    final heldMsgs = (await repos.messages.listForAccount(account.id!))
-        .where((m) =>
-            m.state == MessageState.notConfirmed &&
-            m.receivedAt <= nextReceivedAtMs)
-        .toList();
-    if (heldMsgs.isEmpty) return;
-
-    // Booked messages strictly BEFORE the held message give lastBalanceMinor
-    final bookedMsgs = (await repos.messages.listForAccount(
-      account.id!,
-      withBalanceOnly: true,
-    ))
-        .where((m) =>
-            m.state == MessageState.booked && m.receivedAt < nextReceivedAtMs)
-        .toList();
-    if (bookedMsgs.isEmpty) return;
-
-    final linkRows = await repos.ldb.db.query('entry_messages');
-    final entryIdsByMsg = <int, Set<int>>{};
-    for (final r in linkRows) {
-      entryIdsByMsg
-          .putIfAbsent(r['message_id'] as int, () => <int>{})
-          .add(r['entry_id'] as int);
+    final r = _r;
+    final clock = b.clock;
+    final heldRows = await r.exec.query(
+      'messages',
+      where: 'account_id = ? AND state = ?',
+      whereArgs: [account.id, MessageState.notConfirmed],
+      orderBy: 'received_at ASC, id ASC',
+    );
+    final allHeld = heldRows.map(LedgerMessage.fromMap).toList();
+    if (allHeld.isEmpty) {
+      b.heldAccountIds.remove(account.id);
+      return;
     }
-
-    final activeEntries = await repos.entries.listActive(accountId: account.id);
+    final heldMsgs =
+        allHeld.where((m) => m.receivedAt <= nextReceivedAtMs).toList();
+    if (heldMsgs.isEmpty) return;
+    b.forgetHistory();
 
     for (final held in heldMsgs) {
-      final priorBooked = bookedMsgs
-          .where((m) => m.receivedAt <= held.receivedAt)
-          .toList();
-      if (priorBooked.isEmpty) continue;
-      final anchor = priorBooked.last;
-      final anchorLinked = entryIdsByMsg[anchor.id!] ?? const <int>{};
+      // The last counted balance before the held message.
+      final anchorRows = await r.exec.query(
+        'messages',
+        where: 'account_id = ? AND state = ? '
+            'AND stated_balance_minor IS NOT NULL '
+            'AND received_at <= ? AND received_at < ?',
+        whereArgs: [
+          account.id,
+          MessageState.booked,
+          held.receivedAt,
+          nextReceivedAtMs,
+        ],
+        orderBy: 'received_at DESC, id DESC',
+        limit: 1,
+      );
+      if (anchorRows.isEmpty) continue;
+      final anchor = LedgerMessage.fromMap(anchorRows.first);
+      final linkRows = await r.exec.query(
+        'entry_messages',
+        columns: ['entry_id'],
+        where: 'message_id = ?',
+        whereArgs: [anchor.id],
+      );
+      final anchorLinked = {
+        for (final row in linkRows) row['entry_id'] as int,
+      };
 
-      // Parse held message via body without sender
       final heldReading = reader.readBodyWithoutSender(
         body: held.body,
         receivedAtMs: held.receivedAt,
       );
       if (heldReading == null || heldReading.amountMinor == null) continue;
 
+      final entryRows = await r.exec.query(
+        'entries',
+        where: '(account_id = ? OR to_account_id = ?) '
+            'AND occurred_at > ? AND occurred_at <= ? '
+            'AND ${EntryRepository.activeLeafWhere}',
+        whereArgs: [
+          account.id,
+          account.id,
+          anchor.receivedAt,
+          nextReceivedAtMs,
+        ],
+      );
       int countedSince = 0;
-      for (final e in activeEntries) {
-        if (e.occurredAt > anchor.receivedAt &&
-            e.occurredAt <= nextReceivedAtMs &&
-            !anchorLinked.contains(e.id)) {
-          countedSince += entryDeltaForAccount(
-            EntryRecord(
-              id: e.id!,
-              kind: e.kind,
-              amountMinor: e.amountMinor,
-              feeMinor: e.feeMinor,
-              currency: e.currency,
-              accountId: e.accountId,
-              toAccountId: e.toAccountId,
-              occurredAtMs: e.occurredAt,
-              source: e.source,
-            ),
-            account.id!,
-            accountType: account.type,
-          );
-        }
+      for (final raw in entryRows) {
+        final e = LedgerEntry.fromMap(raw);
+        if (anchorLinked.contains(e.id)) continue;
+        countedSince += entryDeltaForAccount(
+          _record(e),
+          account.id!,
+          accountType: account.type,
+        );
       }
 
       final decision = NotConfirmedEngine.settleWithNextRealMessage(
@@ -800,25 +1554,24 @@ class InboxSyncService {
       );
 
       if (decision.outcome == SettlementOutcome.didNotCome) {
-        await repos.messages.updateState(held.id!, MessageState.notCounted);
+        await r.messages.updateState(held.id!, MessageState.notCounted);
       } else if (decision.outcome == SettlementOutcome.came ||
           decision.outcome == SettlementOutcome.wasRealWithPriorGap) {
-        // When outcome == came, the held message's printed balance was wrong
-        // (from an old message) while the money actually arrived, so clear its
-        // stale stated_balance_minor so no spurious gap opens. When outcome ==
-        // wasRealWithPriorGap, keep its stated_balance_minor so BalanceCheckEngine
-        // opens the exact prior gap before it!
+        // When the money came, the balance the held message printed was
+        // wrong, so it is dropped and no gap opens. When the message was
+        // real and something before it is missing, its balance is kept, and
+        // the check opens the gap before it.
         if (decision.outcome == SettlementOutcome.came) {
-          await repos.ldb.db.update(
+          await r.exec.update(
             'messages',
             {'state': MessageState.booked, 'stated_balance_minor': null},
             where: 'id = ?',
             whereArgs: [held.id],
           );
         } else {
-          await repos.messages.updateState(held.id!, MessageState.booked);
+          await r.messages.updateState(held.id!, MessageState.booked);
         }
-        await repos.entries.insert(
+        await r.entries.insert(
           LedgerEntry(
             kind: heldReading.kind ?? EntryKind.income,
             amountMinor: heldReading.amountMinor!,
@@ -838,14 +1591,15 @@ class InboxSyncService {
     }
   }
 
-  _PendingReviewTransfer? _findPendingReviewOutflow({
+  _PendingReviewTransfer? _findPendingReviewOutflow(
+    _Batch b, {
     required int toAccountId,
     required String currency,
     required int amountMinor,
     required int receivedAtMs,
   }) {
     const thirtyMinMs = 30 * 60 * 1000;
-    final matches = _pendingReviewOutflows.where((p) {
+    final matches = b.pendingReviewOutflows.where((p) {
       if (p.accountId == toAccountId) return false;
       if (p.currency != currency) return false;
       final diff = p.amountMinor - amountMinor;
@@ -855,7 +1609,483 @@ class InboxSyncService {
     return matches.length == 1 ? matches.first : null;
   }
 
-  /// Answers a review message, creating its entry and optionally saving a rule.
+  // ---------------------------------------------------------------------
+  // Worth a look
+  // ---------------------------------------------------------------------
+
+  /// Raises the "worth a look" questions for an entry that has just been
+  /// counted. None of them changes a total.
+  Future<void> _raiseQuestions(_Batch b, LedgerEntry entry) async {
+    if (entry.id == null) return;
+    final r = _r;
+    final rec = _record(entry);
+    final partyKey = (entry.party ?? '').trim().toLowerCase();
+    final isSpendWithParty =
+        entry.kind == EntryKind.spend && partyKey.isNotEmpty;
+    final hasCharge = entry.feeMinor > 0 && entry.accountId != null;
+    final chargeKey = '${entry.accountId}|${entry.kind}';
+
+    if (b.clock - entry.occurredAt > questionWindowMs) {
+      // History. It asks nothing, but it is what later entries are held
+      // against, so what is already remembered is kept up to date.
+      if (isSpendWithParty) b.spendByParty[partyKey]?.add(rec);
+      if (hasCharge) b.chargedByAccountKind[chargeKey]?.add(rec);
+      return;
+    }
+
+    Future<void> raise(String kind, {int? otherEntryId}) async {
+      final have = await r.exec.query(
+        'questions',
+        columns: ['id'],
+        where: 'kind = ? AND entry_id = ?',
+        whereArgs: [kind, entry.id],
+        limit: 1,
+      );
+      if (have.isNotEmpty) return;
+      await r.questions.insert(LedgerQuestion(
+        kind: kind,
+        entryId: entry.id!,
+        otherEntryId: otherEntryId,
+        createdAt: b.clock,
+      ));
+      b.questionCount++;
+    }
+
+    if (hasCharge) {
+      var charged = b.chargedByAccountKind[chargeKey];
+      if (charged == null) {
+        final rows = await r.exec.query(
+          'entries',
+          where: 'account_id = ? AND kind = ? AND fee_minor > 0 '
+              'AND ${EntryRepository.activeLeafWhere}',
+          whereArgs: [entry.accountId, entry.kind],
+          orderBy: 'occurred_at ASC, id ASC',
+        );
+        charged = rows.map((m) => _record(LedgerEntry.fromMap(m))).toList();
+        b.chargedByAccountKind[chargeKey] = charged;
+      } else {
+        charged.add(rec);
+      }
+      final found = QuestionEngine.checkChargeHigher(
+        entry: rec,
+        earlierEntries: charged,
+      );
+      if (found != null) await raise(QuestionKind.chargeHigher);
+    }
+
+    if (!isSpendWithParty) return;
+
+    var spends = b.spendByParty[partyKey];
+    if (spends == null) {
+      final rows = await r.exec.query(
+        'entries',
+        where: 'kind = ? AND LOWER(TRIM(party)) = LOWER(TRIM(?)) '
+            'AND ${EntryRepository.activeLeafWhere}',
+        whereArgs: [EntryKind.spend, entry.party],
+        orderBy: 'occurred_at ASC, id ASC',
+      );
+      spends = rows.map((m) => _record(LedgerEntry.fromMap(m))).toList();
+      b.spendByParty[partyKey] = spends;
+    } else {
+      spends.add(rec);
+    }
+
+    if (entry.accountId != null && (entry.reference ?? '').trim().isNotEmpty) {
+      final found = QuestionEngine.checkPaidTwice(
+        entry: rec,
+        earlierEntries: spends,
+      );
+      if (found != null) {
+        await raise(QuestionKind.paidTwice, otherEntryId: found.otherEntryId);
+      }
+    }
+
+    final found = QuestionEngine.checkPriceChanged(
+      entry: rec,
+      earlierEntries: spends,
+    );
+    if (found != null) await raise(QuestionKind.priceChanged);
+  }
+
+  // ---------------------------------------------------------------------
+  // Answers from Review
+  // ---------------------------------------------------------------------
+
+  /// Reads again the messages that wait in Review with no answer yet, oldest
+  /// first: all of them, or those from [sender]. Called when the app has
+  /// learned something new, such as a layout the user has just taught. A
+  /// message that a layout now reads in full takes its place in the proving
+  /// count like a new one. With [ids], only those messages are read again:
+  /// a message that already waits with every answer filled in has had its
+  /// turn in the proving count, and must not have a second one.
+  Future<SyncReport> readWaitingAgain({
+    String? sender,
+    Iterable<int>? ids,
+    int? nowMs,
+  }) async {
+    final rows = await repos.exec.rawQuery(
+      'SELECT * FROM messages WHERE state = ? '
+      '${sender == null ? '' : 'AND sender = ? '}'
+      'AND id NOT IN (SELECT message_id FROM entry_messages) '
+      'ORDER BY received_at ASC, id ASC',
+      [MessageState.review, if (sender != null) sender],
+    );
+    final only = ids?.toSet();
+    final stored = rows
+        .map(LedgerMessage.fromMap)
+        .where((m) => only == null || only.contains(m.id))
+        .toList();
+    if (stored.isEmpty) return SyncReport.empty;
+
+    final b = _Batch(
+      clock: nowMs ?? DateTime.now().millisecondsSinceEpoch,
+      origin: MessageOrigin.inbox,
+    )..countsAsRead = false;
+    final again = [
+      for (final m in stored)
+        InboxSms(sender: m.sender, body: m.body, receivedAtMs: m.receivedAt),
+    ];
+    // Taken out first, so that none of them is found as its own earlier
+    // balance or its own other side.
+    await repos.inTransaction((r) async {
+      for (final m in stored) {
+        await r.exec.delete('messages', where: 'id = ?', whereArgs: [m.id]);
+      }
+    });
+    await _prepare(b, again);
+    await repos.inTransaction((r) async {
+      _txn = r;
+      try {
+        for (var i = 0; i < stored.length; i++) {
+          await _ingestOne(b, again[i], from: stored[i].origin);
+        }
+        // A message that is not kept this time was counted as kept before.
+        if (b.ignoredCount > 0) {
+          await r.settings.incrementInt('messages_kept', -b.ignoredCount);
+          await r.settings.incrementInt('messages_not_kept', b.ignoredCount);
+        }
+      } finally {
+        _txn = null;
+      }
+    });
+    return b.report();
+  }
+
+  /// What each stored message reads as now, with the user's rules and the
+  /// layouts they taught: for Review, which shows the answers filled in.
+  Future<Map<int, Reading>> readAllStored(List<LedgerMessage> messages) async {
+    if (messages.isEmpty) return const {};
+    final b = _Batch(clock: 0, origin: MessageOrigin.inbox);
+    await _prepare(b, const []);
+    return {
+      for (final m in messages)
+        if (m.id != null) m.id!: _storedReading(b, m),
+    };
+  }
+
+  /// What a stored message reads as, for the screens that show it with its
+  /// answers filled in. Null when no layout reads it as money.
+  Future<Reading?> readStored(LedgerMessage message) async {
+    final b = _Batch(clock: 0, origin: message.origin);
+    await _prepare(b, const []);
+    return _waitingReading(b, message);
+  }
+
+  /// "Yes, count it" on a message that waits with "Is this right?". Returns
+  /// the entry, or null when the message no longer reads as money.
+  Future<int?> confirmWaitingMessage(int messageId, {int? nowMs}) async {
+    final msg = await repos.messages.getById(messageId);
+    if (msg == null || msg.state != MessageState.review) return null;
+    final b = _Batch(
+      clock: nowMs ?? DateTime.now().millisecondsSinceEpoch,
+      origin: msg.origin,
+    );
+    await _prepare(b, const []);
+    final reading = _waitingReading(b, msg);
+    if (reading == null) return null;
+
+    return repos.inTransaction((r) async {
+      _txn = r;
+      try {
+        final account =
+            msg.accountId == null ? null : await r.accounts.getById(msg.accountId!);
+        // A layout that prints no balance cannot prove itself by its
+        // balances. It counts the times the user said yes instead.
+        final row = await _layoutRow(b, reading);
+        if (row != null &&
+            row.state == LayoutState.proving &&
+            reading.balanceMinor == null) {
+          await _recordProving(b, row, agreed: true);
+        }
+        await r.messages.updateState(messageId, MessageState.booked);
+        return await _bookReading(
+          b,
+          messageId: messageId,
+          reading: reading,
+          account: account,
+          receivedAtMs: msg.receivedAt,
+        );
+      } finally {
+        _txn = null;
+      }
+    });
+  }
+
+  /// The user changed the amount, the direction or the balance of what a
+  /// layout read. A layout that is not part of a tested pack goes back to
+  /// proving, with its count at zero.
+  Future<void> noteCorrection(String? layoutId) async {
+    if (layoutId == null || layoutId.isEmpty) return;
+    final rows = await repos.layouts.listAll();
+    for (final row in rows) {
+      if (layoutKeyOf(row) != layoutId) continue;
+      if (row.state == LayoutState.proved || row.state == LayoutState.proving) {
+        await repos.layouts.updateState(
+          row.id!,
+          state: LayoutState.proving,
+          agreed: 0,
+        );
+      }
+    }
+  }
+
+  /// "It is in my balance" on a message held as not confirmed: the money is
+  /// counted. Returns the entry.
+  Future<int?> heldMessageCame(int messageId, {int? nowMs}) async {
+    final msg = await repos.messages.getById(messageId);
+    if (msg == null || msg.state != MessageState.notConfirmed) return null;
+    final b = _Batch(
+      clock: nowMs ?? DateTime.now().millisecondsSinceEpoch,
+      origin: msg.origin,
+    );
+    await _prepare(b, const []);
+    var reading = reader.read(
+      sender: msg.sender,
+      body: msg.body,
+      receivedAtMs: msg.receivedAt,
+      customSendersLower: b.customSendersLower,
+      rules: b.parsingRules,
+      taughtLayouts: b.taughtLayouts,
+    );
+    if (reading.result != ParseResult.money) {
+      reading = reader.readBodyWithoutSender(
+            body: msg.body,
+            receivedAtMs: msg.receivedAt,
+          ) ??
+          reading;
+    }
+    if (reading.amountMinor == null) return null;
+    final fromPhone = isPhoneNumberSender(msg.sender);
+
+    return repos.inTransaction((r) async {
+      _txn = r;
+      try {
+        final account =
+            msg.accountId == null ? null : await r.accounts.getById(msg.accountId!);
+        // Nobody vouches for a balance that came from a phone number, so it
+        // is not kept as a check. A balance from the real sender is kept:
+        // if it does not follow, something before it is missing, and the
+        // check shows that gap.
+        await r.exec.update(
+          'messages',
+          {
+            'state': MessageState.booked,
+            if (fromPhone) 'stated_balance_minor': null,
+          },
+          where: 'id = ?',
+          whereArgs: [messageId],
+        );
+        return await _bookReading(
+          b,
+          messageId: messageId,
+          reading: reading,
+          account: account,
+          receivedAtMs: msg.receivedAt,
+          senderIsPhone: true,
+        );
+      } finally {
+        _txn = null;
+      }
+    });
+  }
+
+  /// "It never came" on a message held as not confirmed. It stays in no
+  /// total, and its balance is not used as a check.
+  Future<void> heldMessageNeverCame(int messageId) async {
+    final msg = await repos.messages.getById(messageId);
+    if (msg == null || msg.state != MessageState.notConfirmed) return;
+    await repos.messages.updateState(messageId, MessageState.notCounted);
+  }
+
+  /// The answer to "Is this account yours?" for the account a waiting
+  /// message names. [state] is active, not_mine or closed. Yes makes the
+  /// account and leaves the message waiting for what the money was for.
+  /// Otherwise the message is no longer counted, and neither are the others
+  /// that wait from the same account. Returns the account.
+  Future<Account?> answerAccountQuestion(
+    int messageId, {
+    required String state,
+    int? nowMs,
+  }) async {
+    final msg = await repos.messages.getById(messageId);
+    if (msg == null || msg.state != MessageState.review) return null;
+    final b = _Batch(
+      clock: nowMs ?? DateTime.now().millisecondsSinceEpoch,
+      origin: msg.origin,
+    );
+    await _prepare(b, const []);
+    final reading = _storedReading(b, msg);
+    final provider = reading.provider ?? msg.sender;
+    final mask = reading.subAccountName ?? reading.accountMask ?? provider;
+
+    Account account;
+    final existing = await repos.accounts.getByProviderMask(provider, mask);
+    if (existing != null) {
+      await repos.accounts.updateState(existing.id!, state);
+      account = existing.copyWith(state: state);
+    } else {
+      account = await repos.accounts.upsert(Account(
+        provider: provider,
+        mask: mask,
+        name: reading.subAccountName ?? reading.accountName ?? provider,
+        type: reading.accountType ?? AccountType.bank,
+        currency: reading.currency ?? reader.primaryPack.currency,
+        state: state,
+        purse: reading.subAccountPurse ?? Purse.personal,
+        balanceStepMinor: reading.balanceStepMinor,
+      ));
+    }
+
+    if (state == AccountState.active) {
+      await repos.messages.updateState(
+        messageId,
+        MessageState.review,
+        accountId: account.id,
+      );
+      return account;
+    }
+
+    await repos.messages.updateState(messageId, MessageState.notCounted);
+    await repos.settings.incrementInt('messages_kept', -1);
+    await repos.settings.incrementInt('messages_not_kept', 1);
+    // The others that wait from this sender with the same question are read
+    // again. Those of the same account are not kept this time.
+    final waiting = await repos.messages.listByState(MessageState.review);
+    final again = [
+      for (final m in waiting)
+        if (m.id != null &&
+            m.sender == msg.sender &&
+            _storedReading(b, m).result != ParseResult.money)
+          m.id!,
+    ];
+    if (again.isNotEmpty) {
+      await readWaitingAgain(sender: msg.sender, ids: again, nowMs: nowMs);
+    }
+    return account;
+  }
+
+  /// The user says an account the app found is not theirs. Its messages stop
+  /// counting and the entries that were only its own leave the ledger. Money
+  /// that moved between it and one of the user's own accounts stays, as
+  /// money that left or came.
+  Future<void> markAccountNotMine(int accountId, {int? nowMs}) async {
+    final clock = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    await repos.inTransaction((r) async {
+      final account = await r.accounts.getById(accountId);
+      if (account == null) return;
+      await r.accounts.updateState(accountId, AccountState.notMine);
+
+      final rows = await r.exec.query(
+        'entries',
+        where: 'account_id = ? OR to_account_id = ?',
+        whereArgs: [accountId, accountId],
+        orderBy: 'id DESC',
+      );
+      final gone = <int>[];
+      for (final row in rows) {
+        final e = LedgerEntry.fromMap(row);
+        final other = e.accountId == accountId ? e.toAccountId : e.accountId;
+        // A move the ledger joined is named after the user's own account.
+        // That account is no longer theirs, so it goes by its plain name.
+        final said = (e.party ?? '').trim();
+        final party = said.isEmpty || said.startsWith(kOwnPartyPrefix)
+            ? account.name
+            : said;
+        if (other == null || other == accountId) {
+          gone.add(e.id!);
+        } else if (e.accountId == accountId) {
+          // It came from there into an account of the user's.
+          await r.exec.update(
+            'entries',
+            {
+              'account_id': other,
+              'to_account_id': null,
+              'kind': EntryKind.income,
+              'party': party,
+              'updated_at': clock,
+            },
+            where: 'id = ?',
+            whereArgs: [e.id],
+          );
+        } else {
+          // It went there from an account of the user's.
+          await r.exec.update(
+            'entries',
+            {
+              'to_account_id': null,
+              'kind': EntryKind.spend,
+              'party': party,
+              'category': e.category ?? 'Other',
+              'updated_at': clock,
+            },
+            where: 'id = ?',
+            whereArgs: [e.id],
+          );
+        }
+      }
+      await r.exec.delete('checks',
+          where: 'account_id = ?', whereArgs: [accountId]);
+      for (var i = 0; i < gone.length; i += 400) {
+        final part = gone.sublist(i, math.min(i + 400, gone.length));
+        final marks = List.filled(part.length, '?').join(',');
+        await r.exec.delete('questions',
+            where: 'entry_id IN ($marks) OR other_entry_id IN ($marks)',
+            whereArgs: [...part, ...part]);
+        await r.exec.update('checks', {'entry_id': null},
+            where: 'entry_id IN ($marks)', whereArgs: part);
+        await r.exec.delete('entry_messages',
+            where: 'entry_id IN ($marks)', whereArgs: part);
+        await r.exec.delete('entries',
+            where: 'parent_id IN ($marks)', whereArgs: part);
+        await r.exec.delete('entries',
+            where: 'id IN ($marks)', whereArgs: part);
+      }
+
+      const keptStates = [
+        MessageState.booked,
+        MessageState.review,
+        MessageState.notConfirmed,
+      ];
+      final marks = List.filled(keptStates.length, '?').join(',');
+      final changed = await r.exec.update(
+        'messages',
+        {'state': MessageState.notCounted},
+        where: 'account_id = ? AND state IN ($marks)',
+        whereArgs: [accountId, ...keptStates],
+      );
+      if (changed > 0) {
+        await r.settings.incrementInt('messages_kept', -changed);
+        await r.settings.incrementInt('messages_not_kept', changed);
+      }
+    });
+  }
+
+  /// Answers a review message, creating its entry and optionally saving a
+  /// rule. [corrected] says the user changed the amount, the direction or
+  /// the balance of what the layout read. [accountId] is the side the money
+  /// left and [toAccountId] the side it reached. [messageAccountId] is the
+  /// account the message itself is about, when that is not [accountId], and
+  /// [balanceMinor] the balance the user says it prints.
   Future<int> answerReviewMessage({
     required int messageId,
     required String kind,
@@ -864,10 +2094,14 @@ class InboxSyncService {
     required String currency,
     int? accountId,
     int? toAccountId,
+    int? messageAccountId,
     int? personId,
     String? party,
     String? category,
+    String? reference,
+    int? balanceMinor,
     bool rememberRule = false,
+    bool corrected = false,
     int? nowMs,
   }) async {
     final clock = nowMs ?? DateTime.now().millisecondsSinceEpoch;
@@ -877,27 +2111,34 @@ class InboxSyncService {
     await repos.messages.updateState(
       messageId,
       MessageState.booked,
-      accountId: accountId ?? msg.accountId,
+      accountId: messageAccountId ?? accountId ?? msg.accountId,
     );
+    if (balanceMinor != null && balanceMinor != msg.statedBalanceMinor) {
+      await repos.exec.update(
+        'messages',
+        {'stated_balance_minor': balanceMinor},
+        where: 'id = ?',
+        whereArgs: [messageId],
+      );
+    }
 
-    final entryId = await repos.entries.insert(
-      LedgerEntry(
-        kind: kind,
-        amountMinor: amountMinor,
-        feeMinor: feeMinor,
-        currency: currency,
-        accountId: accountId ?? msg.accountId,
-        toAccountId: toAccountId,
-        personId: personId,
-        party: party,
-        category: category,
-        occurredAt: msg.receivedAt,
-        source: EntrySource.sms,
-        createdAt: clock,
-        updatedAt: clock,
-      ),
-      messageIds: [messageId],
+    final entry = LedgerEntry(
+      kind: kind,
+      amountMinor: amountMinor,
+      feeMinor: feeMinor,
+      currency: currency,
+      accountId: accountId ?? msg.accountId,
+      toAccountId: toAccountId,
+      personId: personId,
+      party: party,
+      category: category,
+      reference: reference,
+      occurredAt: msg.receivedAt,
+      source: EntrySource.sms,
+      createdAt: clock,
+      updatedAt: clock,
     );
+    final entryId = await repos.entries.insert(entry, messageIds: [messageId]);
 
     if (rememberRule) {
       await repos.rules.insert(LedgerRule(
@@ -911,8 +2152,134 @@ class InboxSyncService {
       ));
     }
 
+    if (corrected) await noteCorrection(msg.layout);
+
+    await _raiseQuestions(
+      _Batch(clock: clock, origin: msg.origin),
+      entry.copyWith(id: entryId),
+    );
+
     return entryId;
   }
+}
+
+class _Batch {
+  final int clock;
+  final String origin;
+
+  _Batch({required this.clock, required this.origin});
+
+  late Account cash;
+  Set<String> customSendersLower = const {};
+  List<ParsingRule> parsingRules = const [];
+  List<TemplateLayout> taughtLayouts = const [];
+  final Map<String, StoredLayout> layoutRows = {};
+  final List<TransferCandidate> recentCandidates = [];
+
+  /// Accounts no pack knows that the user has answered for, by key. Null
+  /// when nobody has answered yet.
+  final Map<String, Account?> answeredAccounts = {};
+
+  /// Accounts with a message held as not confirmed.
+  final Set<int> heldAccountIds = {};
+
+  /// Accounts known to have an open gap.
+  final Set<int> openGapAccountIds = {};
+
+  /// Accounts with no printed balance yet.
+  final Set<int> noAnchorAccountIds = {};
+
+  /// Stored messages read again, by id.
+  final Map<int, Reading?> waitingCache = {};
+
+  /// Messages that began to wait in this batch.
+  final Set<int> waitingIds = {};
+
+  /// Fingerprints known to be stored already.
+  final Set<String> knownFingerprints = {};
+  bool fingerprintsLoaded = false;
+
+  /// Accounts met in this batch, by provider, mask and name.
+  final Map<String, Account?> accountsByKey = {};
+
+  /// Accounts with a message that waits in Review.
+  final Set<int> reviewAccountIds = {};
+
+  /// Earlier spending by party, and earlier entries with a charge by account
+  /// and kind, for the "worth a look" questions. Read once and kept up to
+  /// date, so that a long inbox does not search the ledger for every message.
+  final Map<String, List<EntryRecord>> spendByParty = {};
+  final Map<String, List<EntryRecord>> chargedByAccountKind = {};
+
+  /// Bank transfers out that wait in Review for their answer. Money that
+  /// arrives in another of the user's accounts within 30 minutes joins one.
+  final List<_PendingReviewTransfer> pendingReviewOutflows = [];
+
+  /// False when stored messages are being read again: they were counted as
+  /// read the first time.
+  bool countsAsRead = true;
+
+  /// Messages of the part being written, read ahead, by fingerprint.
+  final Map<String, Reading> readAhead = {};
+
+  /// Entries that carry a reference seen in this part: the reference, then
+  /// "account id|layout" and the entry. Null until a part has loaded it, and
+  /// again when an entry was made some other way.
+  Map<String, Map<String, int>>? entriesByReference;
+
+  /// An entry was changed in place. What is remembered may be out of date.
+  void forgetHistory() {
+    spendByParty.clear();
+    chargedByAccountKind.clear();
+    entriesByReference = null;
+  }
+
+  int readCount = 0;
+  int bookedCount = 0;
+  int reviewCount = 0;
+  int noticeCount = 0;
+  int ignoredCount = 0;
+  int joinedTransfers = 0;
+  int waitingCount = 0;
+  int notConfirmedCount = 0;
+  int questionCount = 0;
+  int savedRead = 0;
+  int savedIgnored = 0;
+
+  SyncReport report() => SyncReport(
+        readCount: readCount,
+        bookedCount: bookedCount,
+        reviewCount: reviewCount,
+        noticeCount: noticeCount,
+        ignoredCount: ignoredCount,
+        joinedTransfers: joinedTransfers,
+        waitingCount: waitingCount,
+        notConfirmedCount: notConfirmedCount,
+        questionCount: questionCount,
+      );
+}
+
+class _Chain {
+  final int? anchorBalanceMinor;
+  final int? anchorAtMs;
+  final int countedSinceMinor;
+
+  const _Chain({
+    this.anchorBalanceMinor,
+    this.anchorAtMs,
+    this.countedSinceMinor = 0,
+  });
+}
+
+class _Placement {
+  final int? fromId;
+  final int? toId;
+
+  /// The other side is an account named in the message (a savings or a
+  /// credit account), made when the entry is counted.
+  final bool needsSecondAccount;
+
+  const _Placement({this.fromId, this.toId, this.needsSecondAccount = false});
 }
 
 class _PendingReviewTransfer {
@@ -947,7 +2314,10 @@ class DemoMonthLoader {
     final nowMs = DateTime.parse(data['now'] as String).millisecondsSinceEpoch;
     final pack = PackRegistry.bangladesh;
 
-    await repos.settings.put('selected_country', 'Bangladesh (BDT)');
+    await repos.settings.put(
+      'selected_country',
+      '${pack.country} (${pack.currency})',
+    );
     await repos.settings.put('primary_pack', 'bd');
     await repos.settings.put('demo_now_ms', nowMs.toString());
 
@@ -995,7 +2365,7 @@ class DemoMonthLoader {
         kind: m['kind'] as String,
         amountMinor: (m['amountMinor'] as num).toInt(),
         feeMinor: ((m['feeMinor'] as num?) ?? 0).toInt(),
-        currency: 'BDT',
+        currency: pack.currency,
         accountId: accName != null ? accountsByName[accName]?.id : null,
         toAccountId: toAccName != null ? accountsByName[toAccName]?.id : null,
         party: m['party'] as String?,
@@ -1090,7 +2460,7 @@ class DemoMonthLoader {
           kind: kind,
           amountMinor: reading.amountMinor ?? 0,
           feeMinor: reading.feeMinor,
-          currency: reading.currency ?? 'BDT',
+          currency: reading.currency ?? pack.currency,
           accountId: msg.accountId,
           personId: personId,
           party: party,
@@ -1108,7 +2478,7 @@ class DemoMonthLoader {
       await repos.entries.insert(LedgerEntry(
         kind: h['kind'] as String,
         amountMinor: (h['amountMinor'] as num).toInt(),
-        currency: 'BDT',
+        currency: pack.currency,
         accountId: accName != null ? accountsByName[accName]?.id : null,
         party: h['party'] as String?,
         category: h['category'] as String?,
@@ -1143,7 +2513,7 @@ class DemoMonthLoader {
       await repos.entries.insert(LedgerEntry(
         kind: d['kind'] as String,
         amountMinor: (d['amountMinor'] as num).toInt(),
-        currency: 'BDT',
+        currency: pack.currency,
         accountId: accName != null ? accountsByName[accName]?.id : null,
         party: d['party'] as String?,
         occurredAt: at,

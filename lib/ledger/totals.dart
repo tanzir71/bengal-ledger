@@ -297,3 +297,17 @@ PeriodSummary summarizeEntries(List<EntryRecord> entries) {
     inBySourceMinor: inBySource,
   );
 }
+
+/// [numerator] / [denominator] rounded to the nearest whole number, halves
+/// away from zero, in whole numbers only. Amounts never pass through a
+/// double.
+int divideRounded(int numerator, int denominator) {
+  if (denominator == 0) {
+    throw ArgumentError.value(denominator, 'denominator', 'must not be zero');
+  }
+  final negative = (numerator < 0) != (denominator < 0);
+  final n = numerator.abs();
+  final d = denominator.abs();
+  final q = (2 * n + d) ~/ (2 * d);
+  return negative ? -q : q;
+}

@@ -9,8 +9,19 @@ class ComingUpItem {
   final int amountMinor;
   final bool amountVaries;
   final String source; // 'found' | 'hand'
-  final String howKnown;
   final int leftAfterMinor;
+
+  /// How the payment is known, for the screen to put into words:
+  /// `monthly`, `every_days`, `hand` (the user added it), `notice`, or
+  /// `changed` (found by the app, then given a date or amount by the user).
+  final String basis;
+
+  /// The day of the month it falls on, for `monthly`.
+  final int? basisDay;
+
+  /// For `monthly`, the months in a row it has been seen. For `every_days`,
+  /// the days between two payments.
+  final int? basisCount;
 
   const ComingUpItem({
     this.planId,
@@ -21,8 +32,10 @@ class ComingUpItem {
     required this.amountMinor,
     required this.amountVaries,
     required this.source,
-    required this.howKnown,
     required this.leftAfterMinor,
+    this.basis = 'hand',
+    this.basisDay,
+    this.basisCount,
   });
 
   String get isoDate =>
@@ -65,6 +78,26 @@ class RecurringEngine {
     'School',
   };
 
+  /// The rhythm of a stored plan that holds the user's own date or amount
+  /// for a payment the app found.
+  static const String changedRhythm = 'changed';
+
+  /// The name top-ups are gathered under, whatever number they went to.
+  static const String rechargeGroup = 'Recharge';
+
+  /// The name a payment found in the entries is gathered under: the party,
+  /// or "Recharge" for a top-up. Null for a payment that does not repeat.
+  static String? groupOf(EntryRecord e) {
+    final isSaving = e.kind == 'saving';
+    final isFixedSpend =
+        e.kind == 'spend' && _recurringCategories.contains(e.category);
+    if (!isSaving && !isFixedSpend) return null;
+    if (e.category == 'Phone') return rechargeGroup;
+    return (e.party?.trim().isNotEmpty ?? false)
+        ? e.party!.trim()
+        : (e.category ?? 'Bill');
+  }
+
   static List<ComingUpItem> buildComingUp({
     required List<EntryRecord> entries,
     required List<StoredPlanInput> storedPlans,
@@ -85,28 +118,31 @@ class RecurringEngine {
       int amountMinor,
       bool amountVaries,
       String source,
-      String howKnown,
+      String basis,
+      int? basisDay,
+      int? basisCount,
     })>[];
 
     // 1. Detect repeating plans from past spend (fixed/bills/phone) and saving entries
     final byGroup = <String, List<EntryRecord>>{};
     for (final e in entries) {
       if (e.currency != currency) continue;
-      final isSaving = e.kind == 'saving';
-      final isFixedSpend =
-          e.kind == 'spend' && _recurringCategories.contains(e.category);
-      if (!isSaving && !isFixedSpend) continue;
-
-      String groupName;
-      if (e.category == 'Phone') {
-        groupName = 'Recharge';
-      } else {
-        groupName = (e.party?.trim().isNotEmpty ?? false)
-            ? e.party!.trim()
-            : (e.category ?? 'Bill');
-      }
+      final groupName = groupOf(e);
+      if (groupName == null) continue;
       byGroup.putIfAbsent(groupName, () => <EntryRecord>[]).add(e);
     }
+
+    // A payment the user gave a date or amount stands in for the one found,
+    // until an entry of it arrives.
+    final changedByParty = <String, StoredPlanInput>{};
+    for (final p in storedPlans) {
+      if (p.state == 'active' &&
+          p.source == 'found' &&
+          p.rhythm == changedRhythm) {
+        changedByParty[p.party.toLowerCase()] = p;
+      }
+    }
+    final spentPlanIds = <int>{};
 
     final pausedParties = storedPlans
         .where((p) => p.state == 'paused' || p.state == 'done')
@@ -119,17 +155,31 @@ class RecurringEngine {
 
       final list = entry.value
         ..sort((a, b) => a.occurredAtMs.compareTo(b.occurredAtMs));
-      if (list.length < 3) continue;
 
       final dates = list
           .map((e) => DateTime.fromMillisecondsSinceEpoch(e.occurredAtMs))
           .map((d) => DateTime(d.year, d.month, d.day))
           .toList();
 
+      final changed = changedByParty[party.toLowerCase()];
+      if (changed != null) {
+        final at = DateTime.fromMillisecondsSinceEpoch(changed.nextAtMs);
+        final from = DateTime(at.year, at.month, at.day)
+            .subtract(const Duration(days: 10));
+        if (dates.last.isBefore(from)) continue;
+        // It has been paid: the next one is found from the entries again.
+        spentPlanIds.add(changed.id);
+      }
+      if (list.length < 3) continue;
+
       final detected = _detectNextDate(dates, today);
       if (detected == null) continue;
 
       final nextDate = detected.nextDate;
+      // A top-up is bought when the last one runs out, not on a day of the
+      // month: it is known by the days between two of them.
+      final everyDays = detected.everyDays ??
+          (party == rechargeGroup ? _medianGap(dates) : null);
       // Drop if 10+ days late with no entry
       if (today.difference(nextDate).inDays >= 10) continue;
       // Must fall within next horizonDays (from today through limit inclusive)
@@ -161,13 +211,16 @@ class RecurringEngine {
         amountMinor: amountMinor,
         amountVaries: !isFixed,
         source: 'found',
-        howKnown: detected.rhythmLabel,
+        basis: everyDays == null ? 'monthly' : 'every_days',
+        basisDay: everyDays == null ? nextDate.day : null,
+        basisCount: everyDays ?? _monthsInARow(dates),
       ));
     }
 
     // 2. Include active hand / notice plans due within horizon
     for (final p in storedPlans) {
       if (p.state != 'active') continue;
+      if (spentPlanIds.contains(p.id)) continue;
       final dt = DateTime.fromMillisecondsSinceEpoch(p.nextAtMs);
       final day = DateTime(dt.year, dt.month, dt.day);
       if (day.isAfter(limit)) continue;
@@ -181,7 +234,11 @@ class RecurringEngine {
         amountMinor: p.amountMinor,
         amountVaries: p.amountVaries,
         source: p.source,
-        howKnown: p.source == 'hand' ? 'Cash on delivery' : 'Bill notice',
+        basis: p.source == 'hand'
+            ? 'hand'
+            : (p.rhythm == changedRhythm ? 'changed' : 'notice'),
+        basisDay: null,
+        basisCount: null,
       ));
     }
 
@@ -204,14 +261,47 @@ class RecurringEngine {
         amountMinor: item.amountMinor,
         amountVaries: item.amountVaries,
         source: item.source,
-        howKnown: item.howKnown,
         leftAfterMinor: running,
+        basis: item.basis,
+        basisDay: item.basisDay,
+        basisCount: item.basisCount,
       ));
     }
     return out;
   }
 
-  static ({DateTime nextDate, String rhythmLabel})? _detectNextDate(
+  /// How many months in a row, ending with the last one, hold a payment.
+  static int _monthsInARow(List<DateTime> dates) {
+    int count = 1;
+    for (int i = dates.length - 1; i > 0; i--) {
+      final gap = (dates[i].year - dates[i - 1].year) * 12 +
+          (dates[i].month - dates[i - 1].month);
+      if (gap == 1) {
+        count++;
+      } else if (gap != 0) {
+        break;
+      }
+    }
+    return count;
+  }
+
+  /// The middle one of the gaps, in days, between payments on different
+  /// days. Null with fewer than two gaps.
+  static int? _medianGap(List<DateTime> dates) {
+    final gaps = <int>[];
+    for (int i = 1; i < dates.length; i++) {
+      final diff = DateTime.utc(dates[i].year, dates[i].month, dates[i].day)
+          .difference(DateTime.utc(
+              dates[i - 1].year, dates[i - 1].month, dates[i - 1].day))
+          .inDays;
+      if (diff > 0) gaps.add(diff);
+    }
+    if (gaps.length < 2) return null;
+    gaps.sort();
+    return gaps[gaps.length ~/ 2];
+  }
+
+  static ({DateTime nextDate, int? everyDays})? _detectNextDate(
     List<DateTime> dates,
     DateTime today,
   ) {
@@ -239,7 +329,7 @@ class RecurringEngine {
         final clampedDay = anchorDay.clamp(1, daysInNextMonth);
         return (
           nextDate: DateTime(nextYear, nextMonth, clampedDay),
-          rhythmLabel: 'Every month, around day $clampedDay',
+          everyDays: null,
         );
       }
     }
@@ -258,7 +348,7 @@ class RecurringEngine {
     if (within20 * 2 >= gaps.length) {
       return (
         nextDate: dates.last.add(Duration(days: medianGap)),
-        rhythmLabel: 'Every $medianGap days',
+        everyDays: medianGap,
       );
     }
 

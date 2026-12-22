@@ -4,7 +4,8 @@ Update after every milestone. States: todo, doing, done, skipped (say why).
 "Tests" is the number `flutter test` reports as passed. The gate reads the
 largest number in that column and fails if the count has fallen below it.
 
-Next action: start M18 (What this app can do, and release — final milestone!).
+Next action: none for the agent. Every milestone is done. What is left is under
+"Not done, needs a person" at the foot of this file.
 
 ## Part one, version 2.0.0
 
@@ -33,15 +34,168 @@ Next action: start M18 (What this app can do, and release — final milestone!).
 | M14 Other ways in | done | a35ed15 | 93 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=93 (min=88); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` | Added `ACTION_SEND` (`text/plain`) intent filter and static "Add an entry" shortcut (`res/xml/shortcuts.xml`, `res/values/strings.xml`) to `AndroidManifest.xml` with zero extra permissions; enhanced pasted-message timestamp extraction in `LedgerStore`; built `lib/files/statement_import.dart` (CSV header validation, column guessing & manual remap, reference/2-min/day+balance dedup, prefix stripping, `source='statement'` + printed balance) and Screen 27 (`statement_import_screen.dart`). `test/m14_other_ways_in_test.dart` verifies `cases.json` `pasted` & `statement` exact counts/gap-close/Spent/balance, duplicate import adds 0, reordered columns, headerless CSV refusal, SMS-never-granted flow reaching Home with hand/pasted/statement entries, and Screen 27 golden (`27_bring_in_a_statement.png`). Share-from-messages phone test remains under "Not done, needs a person". |
 | M15 Savings, credit, work | done | 553e051 | 96 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=96 (min=93); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` | Wired `savings` ("Put away") and `credit` ("You owe", including Fuliza shared-reference borrow + access fee + repayment) and `work`/`personal` purse accounts (`Pochi`) through `entryDeltaForAccount`, `InboxSyncService`, `LedgerStore` (`putAwayMinor`, `creditOwedMinor`), Home, Ledger, and Reports chips. `test/m15_savings_credit_work_test.dart` verifies every single key of `markets.json` `kenyaWeek.expect`, Fuliza 2 entries with shared reference `UL21GH78IJ`, purse chip identities (`All == no chips`, `Personal + Work == All`), and Screen 31 golden (`31_home_kenya.png`). |
 | M16 Worth a look | done | adca30a | 100 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=100 (min=96); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` | Built pure-Dart `lib/ledger/questions.dart` (`charge_higher` with all 4 conditions + usual fee formula, `paid_twice` within 10 min keeping both entries, `price_changed` after 3+ equal amounts, and provider message text builder containing only provider, refs, times, and amount), and Screen 30 (`question_screen.dart` covering Paid twice + Charge higher + Price changed siblings). `test/m16_worth_a_look_test.dart` verifies `cases.json` `chargeCheck`, `paidTwice`, `priceChange`, zero questions on demo month & Kenya week, tiered small-payment quiet rule, provider text isolation, and Screen 30 golden (`30_paid_twice.png`). |
-| M17 The year, and days covered | done | | 104 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=104 (min=100); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` | Built Screen 29 (`lib/screens/year_screen.dart` with fiscal year chips, single-column reconciled statement, "Balance on any date" screen `BalanceOnDateScreen`, tax disclaimer, Spreadsheet/PDF buttons), wired Year row from Trend and `daysCovered` onto Coming up (13) and Trend (21). `test/m17_year_days_covered_test.dart` verifies `demo-month.json` `expect.year` (rows add up to `closingMinor`), `expect.balanceOn` (`2026-09-30` & `2026-11-30`), `expect.daysCovered` (45 days), fiscal year starts for all 7 countries, 2-month vs 3-month days-covered threshold, and Screen 29 golden (`29_year.png`). Add M17 commit id in M18. |
-| M18 What this app can do, and release | todo | | | | |
+| M17 The year, and days covered | done | eaf91bd | 104 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=104 (min=100); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` | Built Screen 29 (`lib/screens/year_screen.dart` with fiscal year chips, single-column reconciled statement, "Balance on any date" screen `BalanceOnDateScreen`, tax disclaimer, Spreadsheet/PDF buttons), wired Year row from Trend and `daysCovered` onto Coming up (13) and Trend (21). `test/m17_year_days_covered_test.dart` verifies `demo-month.json` `expect.year` (rows add up to `closingMinor`), `expect.balanceOn` (`2026-09-30` & `2026-11-30`), `expect.daysCovered` (45 days), fiscal year starts for all 7 countries, 2-month vs 3-month days-covered threshold, and Screen 29 golden (`29_year.png`). |
+| M18 What this app can do, and release | done | | 192 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=192 (min=104); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` / `flutter build appbundle --release`: `Built build\app\outputs\bundle\release\app-release.aab (136.1MB)` | Screen 28 (`what_app_can_do_screen.dart`) reads the permission list and the signature through `lib/platform/proof_source.dart` each time it opens. `test/m18_proof_release_test.dart` uses the fake source: the screen lists what the fake returns, shows an unknown permission by its own name, says the app can use the internet only when `INTERNET` is in the list, and its counts equal the counters in `settings`. Goldens 24 to 31 are in `test/goldens/`. Version `2.1.0+5`. README, `docs/` and `play/listing.md` written as `07` says, with `RELEASED = False` and `PLAY_URL = ""`. No release was published: `android/key.properties` is absent, so the APK and the bundle are signed with the debug key. M18 was done by a second executor, which also checked M0 to M17 against the handover and changed a good deal. See "M18: what was found and changed" below. |
+
+## M18: what was found and changed
+M18 was done by a second executor after the first ran out of usage. Before
+building screen 28 it read every milestone again and compared each screen
+with its drawing in `handover/screens/`. Much of M4 to M17 passed its tests
+but did not do what `02`, `04` and `05` say. The list below is what was
+changed. No file in `handover/data/` or `test/baseline/` was touched, and no
+test was deleted, skipped or weakened. Where an old test checked the wrong
+thing, the line was corrected to the fixture's value or the drawing's words,
+and that is said below.
+
+### Reading messages and the ledger
+- Layouts outside Bangladesh are proving. A message from one waits in Review
+  as "Is this right?" with every answer filled in, until three balances in a
+  row agree. A layout's row is made the first time a message uses it. A
+  changed amount sends the layout back to the start.
+- An account's opening balance is not an "earlier printed balance" for the
+  balance check. A Fuliza part-payment starts a proving count again. This is
+  a known limit.
+- A lone incoming `move` is booked on the receiving side. The two halves of a
+  move between the user's own accounts join into one entry, with the party
+  `Own <account>`. A payment told by two messages is counted once. Transfers
+  that wait in Review are found again from the stored messages.
+- A message held as not confirmed is answered in Review. "It never came" lets
+  it go and counts nothing.
+- A pasted or shared message takes the time it prints before any time the
+  caller gives. The fixture's pasted case is booked at 14:10 on 20 December.
+- An account marked "not mine" on screen 03 keeps its moves, as income or
+  spending under the account's plain name.
+- Questions (`charge_higher`, `paid_twice`, `price_changed`) are asked only
+  for messages at most 30 days old. `price_changed` looks at the party's last
+  three payments.
+- Writes go in groups of 200 per transaction. Two indexes are added on every
+  open. Balance checks are written only when they change.
+- A real ledger's clock follows the phone. `demo_now_ms` fixes it for the
+  demo and the tests.
+- First read of a long inbox: the three question checks now pass once over
+  the earlier entries and set nothing aside. The result of each check is the
+  same. `test/ingest_speed_test.dart` times the whole path, reader to
+  database, for 20,000 made-up messages: 10.8 seconds alone and 15.6 seconds
+  inside the gate, against the limit of 30.
+- No provider name, sender id or currency sign is left outside
+  `lib/parsing/packs/`. Each pack carries its money word, wallet names and
+  the country's name in Bangla. `test/pack_boundary_test.dart` checks it.
+- The v1 files nothing used were removed (`lib/database_helper.dart`,
+  `lib/models/`, `lib/services/sms_service.dart`).
+
+### Screens rebuilt from their drawings
+- 01 to 03: the first-run flow, with the "Sends" fact that opens 28.
+- 04, 22 and 31 Home: rows 58 high. The chart can name a gap band and both
+  of its lines.
+- 05 Review: the order and layout of the items as drawn.
+- 06 Ledger: one filter sheet, a gap listed after its middle day, a hold menu
+  (Change kind, Split, Delete), rows 54 high, a search icon that opens 15.
+- 07 Entry and 10 Add: as drawn for every kind. A parcel arrives in two days.
+- 08 Account: one checks row for each booked message that prints a balance,
+  the first checked against the opening balance. Tabs for entries and
+  charges.
+- 09 Missing money: the wording and the paste sheet as drawn.
+- 11 People, 12 Person, 13 Coming up: the Landlord row comes from the dues
+  engine. A top-up to a bare number is not a person. A reminder opens the
+  messages app through `smsto:` with the text filled in, and sends nothing.
+  A parcel gets "Paid" when its day comes. The old test pressed "Paid" on 22
+  December, two days before the parcel's day. It now checks 24 December, and
+  the hold menu on the 22nd. Both still check that "Paid" makes an entry.
+- 14 Cash flow, 20 Spending, 21 Trend, 23: a month chooser, tappable lines 48
+  high, the grid as drawn on 20, charts left out when amounts are hidden.
+- 15 Search: dark chips that can be removed, "Any time", one bar a month up
+  to six. Bangla digits are read.
+- 16 Statement: page one is described once and shown by the preview, the PDF
+  and the spreadsheet. "Save to phone" uses the system's save dialog and
+  "Share" the share sheet. The PDF is handed back as bytes, so nothing is
+  written to a private folder. An "Other dates" chip, not drawn, gives the
+  product's "any range". "Include the original messages" masks numbers like
+  the rest of the page.
+- 17 Settings: as drawn, with "Other ways in". Backup goes through the
+  system's save dialog as `bengal-ledger-YYYY-MM-DD.bledger`. The offline
+  line opens 28.
+- 24 to 27, 29 and 30: compared with their drawings. 27 and 29 were rebuilt
+  as drawn. On 29 the bar, the download icon and both foot buttons open the
+  statement, and the chips are named from the dates.
+- 28 What this app can do: the back bar and the row heights as drawn.
+
+### Shared parts
+- The tabs strip is as drawn: 13 px labels flush with the side padding, a
+  line under the chosen label, inside touch boxes 48 high.
+- Chips are 30 high and buttons 44, inside touch boxes of 48.
+- Charts: a value that never goes below zero gets no grid line below zero. A
+  step of 2.5 is allowed. Report bars moved into the one chart part
+  (`LedgerChart.bars`), and the old bridge and paired-bar modes were removed.
+  The part's own test draws the new bars.
+- English that was written into the screens was moved to
+  `lib/app/strings.dart`, with Bangla for each key. Bangla calls cash "হাতে"
+  and an entry "লেখা". The ledger's own party names are translated when
+  shown.
+
+### Analyzer
+`flutter analyze --no-fatal-infos` prints `46 issues found.` All 46 are the
+same notice, `deprecated_member_use`, one for each file that imports
+`package:flutter/material.dart`. 43 files imported it at M17. The three new
+ones are `lib/screens/what_app_can_do_screen.dart` (`03` asks for one file
+per screen)
+and two widget test files, `test/m18_proof_release_test.dart` and
+`test/review_flow_test.dart`. No error and no warning. All other new code
+went into files that already existed.
+
+### Differences from the drawings that are left
+- Test pictures have no status bar and no tab bar.
+- 08: unselected range chips are a shade darker than drawn. Everything under
+  the chart sits about 7 px lower. All eleven December messages are listed,
+  where the drawing shows six.
+- 09, 11, 12, 13: the nearest Material icons, heavier than drawn. 11 has a
+  "Coming up" row that is not drawn. 13's chart is 120 high.
+- 14, 20, 21: tappable lines are 48 high, taller than drawn, so Charges and
+  Cashback fall below the fold on 20. 21 keeps the days-covered line and the
+  Year row, which `02` asks for and the drawing does not show.
+- 15: the field's border is lighter when it is not in use.
+- 31: the grid is 10,000, 5,000, 0 and the line follows the fixture. The
+  drawing shows 12,000, 8,000, 4,000 for a line the fixture does not give.
+
+### Not built, or weaker than the handover asks
+- "Also use this for N earlier entries?" after an answer in Review.
+- "Two answers that disagree remove the rule."
+- "Change kind" in the Ledger's hold menu only flips spend and move.
+- Search keywords are English only. Bangla digits are read.
+- Data from version 1 moves across with `BDT` as its currency.
+- Home would word a recharge as "about every 31 days", where Coming up says
+  "Every 30 days or so".
+- Some older tests check less than their milestone's text asks, in parts of
+  M5, M14, M15 and M16. They were left as they were. M9's speed test times
+  the reader alone, so `test/ingest_speed_test.dart` now times the whole
+  path.
+
+### Checks not run
+- The landing page at 768 px wide, and `bn.html` at any width. `index.html`
+  was opened in a browser at 1440 and 375: every picture and font loaded and
+  nothing ran off the side.
+- A phone. Nothing here was run on a device or an emulator. The Kotlin
+  channels (the PDF, the proof source, the messages app) compile in the
+  release build and are tested through fakes only.
+- `pwsh tool/verify.ps1 -AfterPush` is run after the push. Its line is in the
+  commit that adds this milestone's id.
 
 ## Layouts and countries left out
-List every layout that fell back to Review, and every country shipped as
-learning, with the sample that would not pass.
+- No built-in layout fails a sample. `test/markets_test.dart` checks every
+  sample in `handover/data/markets.json` against its `expect`, and
+  `test/reader_test.dart` checks the Bangladesh layouts in `04`.
+- Pakistan and the Philippines ship as learning. The fixture gives them no
+  providers, so they have no built-in layouts. Their messages go through the
+  general reader and "Teach a message".
+- India, Kenya, Nigeria and South Africa ship as proving: read, and asked
+  about until three balances in a row agree.
 
 ## Not done, needs a person
 - Release signing: `android/key.properties` and a keystore, which only the owner has.
+  The APK and the bundle built in M18 are signed with the debug key. Neither
+  may be published or uploaded. Build both again once the key is in place.
+- The build warns that Flutter will soon stop supporting Kotlin 2.4.10 and
+  asks for 2.4.20 or newer. It is a warning, not an error, so the version was
+  left alone.
 - Making the repo public, then switching on GitHub Pages from `main`, `/docs`.
 - A release with the signed `bengal-ledger.apk`, then `RELEASED` in `docs/build.py`.
 - `bn.html`: a read by a Bangla speaker.

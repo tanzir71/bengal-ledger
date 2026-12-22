@@ -65,6 +65,10 @@ class SpendingReport {
   final List<int> dailyCumulativeThisMonth;
   final List<int> dailyCumulativeLastMonth;
 
+  /// Last month day by day to its last day, so the line it draws can run on
+  /// past today's date. [dailyCumulativeLastMonth] stops at the same day.
+  final List<int> dailyCumulativeLastMonthWhole;
+
   const SpendingReport({
     required this.spentMinor,
     required this.lastMonthSameDaysSpentMinor,
@@ -74,6 +78,7 @@ class SpendingReport {
     required this.lastMonthCategoriesMinor,
     required this.dailyCumulativeThisMonth,
     required this.dailyCumulativeLastMonth,
+    this.dailyCumulativeLastMonthWhole = const [],
   });
 }
 
@@ -104,10 +109,15 @@ class TrendReport {
   final int? averageLeftMinor;
   final double? averageLeftPercent;
 
+  /// The complete months the average was worked out from, oldest first.
+  /// Empty when there is no average.
+  final List<MonthTrendRow> averagedMonths;
+
   const TrendReport({
     required this.months,
     required this.averageLeftMinor,
     required this.averageLeftPercent,
+    this.averagedMonths = const [],
   });
 }
 
@@ -197,7 +207,7 @@ class ReportsEngine {
     double? shareLeft;
     if (summary.inMinor > 0) {
       shareLeft =
-          (((summary.inMinor - summary.spentMinor) * 1000) / summary.inMinor).round() / 10.0;
+          divideRounded((summary.inMinor - summary.spentMinor) * 1000, summary.inMinor) / 10.0;
     }
 
     return CashFlowReport(
@@ -289,6 +299,10 @@ class ReportsEngine {
       lastMonthCategoriesMinor: previousSameDays.categoriesMinor,
       dailyCumulativeThisMonth: dailyCum(current.from, current.to),
       dailyCumulativeLastMonth: dailyCum(previousSameDays.from, previousSameDays.to),
+      dailyCumulativeLastMonthWhole: dailyCum(
+        previousSameDays.from,
+        DateTime(previousSameDays.from.year, previousSameDays.from.month + 1, 0),
+      ),
     );
   }
 
@@ -345,9 +359,9 @@ class ReportsEngine {
         sumLeft += (r.inMinor - r.spentMinor);
         sumIn += r.inMinor;
       }
-      avgLeft = (sumLeft / complete.length).round();
+      avgLeft = divideRounded(sumLeft, complete.length);
       if (sumIn > 0) {
-        avgPct = ((sumLeft * 1000) / sumIn).round() / 10.0;
+        avgPct = divideRounded(sumLeft * 1000, sumIn) / 10.0;
       }
     }
 
@@ -355,6 +369,7 @@ class ReportsEngine {
       months: rows,
       averageLeftMinor: avgLeft,
       averageLeftPercent: avgPct,
+      averagedMonths: avgLeft == null ? const [] : complete,
     );
   }
 
@@ -458,7 +473,7 @@ class ReportsEngine {
     }
 
     if (totalSpent <= 0 || totalDays <= 0) return null;
-    final perDayMinor = (totalSpent / totalDays).round();
+    final perDayMinor = divideRounded(totalSpent, totalDays);
     if (perDayMinor <= 0) return null;
     final covered = (totalBalanceMinor * totalDays) ~/ totalSpent;
 

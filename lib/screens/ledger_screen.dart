@@ -1,31 +1,43 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../app/format.dart';
 import '../app/ledger_store.dart';
+import '../app/strings.dart';
 import '../app/tokens.dart';
 import '../data/models.dart';
 import '../ledger/balance_check.dart';
 import '../ledger/balance_history.dart';
+import '../ledger/pairing.dart';
 import '../ledger/totals.dart';
 import '../widgets/parts.dart';
 
-/// Screen 06: Ledger (lazy ListView.builder with day groups, balance after each entry,
-/// open gaps at their place in time, filters, and hold-to-delete with 6-second Undo).
+/// Screen 06: the Ledger. Chips for month, account and kind; In, Spent and
+/// the count for what is showing; day groups, newest first, with the balance
+/// of its account under each amount; gaps at their place in time. Hold a row
+/// to change its kind, split it or delete it. A delete shows Undo for six
+/// seconds.
 class LedgerScreen extends StatefulWidget {
   final LedgerStore store;
   final ValueChanged<LedgerEntry> onOpenEntry;
   final ValueChanged<ComputedCheck>? onOpenGap;
+  final VoidCallback? onOpenSearch;
   final int? initialAccountId;
   final String? initialKind;
   final String? initialMonthKey; // yyyy-MM
+
+  /// A row of Reports opens the ledger with its own filter.
+  final String? initialCategory;
 
   const LedgerScreen({
     super.key,
     required this.store,
     required this.onOpenEntry,
     this.onOpenGap,
+    this.onOpenSearch,
     this.initialAccountId,
     this.initialKind,
     this.initialMonthKey,
+    this.initialCategory,
   });
 
   @override
@@ -36,15 +48,26 @@ class _LedgerScreenState extends State<LedgerScreen> {
   int? _accountId;
   String? _kind;
   String? _monthKey;
+  String? _category;
+
+  static const _kinds = [
+    EntryKind.spend,
+    EntryKind.income,
+    EntryKind.move,
+    EntryKind.saving,
+  ];
 
   @override
   void initState() {
     super.initState();
     _accountId = widget.initialAccountId;
     _kind = widget.initialKind;
-    _monthKey = widget.initialMonthKey ??
-        '${widget.store.now.year.toString().padLeft(4, '0')}-${widget.store.now.month.toString().padLeft(2, '0')}';
+    _category = widget.initialCategory;
+    _monthKey = widget.initialMonthKey ?? _keyOf(widget.store.now);
   }
+
+  static String _keyOf(DateTime dt) =>
+      '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}';
 
   Future<void> _deleteWithUndo(LedgerEntry entry) async {
     final repos = widget.store.repos;
@@ -75,6 +98,8 @@ class _LedgerScreenState extends State<LedgerScreen> {
   void _showRowMenu(LedgerEntry entry) {
     final s = widget.store.strings;
     final p = LedgerPalette.of(context);
+    // Money between the user's own accounts has one part only.
+    final canSplit = entry.amountMinor > 1;
     showModalBottomSheet<void>(
       context: context,
       builder: (ctx) => SafeArea(
@@ -97,6 +122,15 @@ class _LedgerScreenState extends State<LedgerScreen> {
                 await widget.store.reload();
               },
             ),
+            if (canSplit)
+              ListTile(
+                leading: Icon(Icons.call_split, color: p.ink),
+                title: Text(s.t('split'), style: LedgerTokens.body(p.ink)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  showSplitSheet(context, widget.store, entry);
+                },
+              ),
             ListTile(
               leading: Icon(Icons.delete_outline, color: p.alert),
               title: Text(s.t('delete'), style: LedgerTokens.body(p.alert)),
@@ -111,6 +145,102 @@ class _LedgerScreenState extends State<LedgerScreen> {
     );
   }
 
+  /// Every choice of the three chips in one sheet.
+  void _showFilters(List<String> months) {
+    final store = widget.store;
+    final s = store.strings;
+    final bn = s.isBangla;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) {
+        final p = LedgerPalette.of(ctx);
+        return StatefulBuilder(
+          builder: (ctx, setSheet) {
+            void pick(VoidCallback change) {
+              setState(change);
+              setSheet(() {});
+            }
+
+            Widget head(String key) => Padding(
+                  padding: const EdgeInsets.only(
+                    top: LedgerTokens.space12,
+                    bottom: LedgerTokens.space4,
+                  ),
+                  child: Text(s.t(key), style: LedgerTokens.smallStrong(p.ink2)),
+                );
+
+            return SafeArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(
+                  LedgerTokens.sidePadding,
+                  LedgerTokens.space20,
+                  LedgerTokens.sidePadding,
+                  LedgerTokens.space20,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(s.t('filters'), style: LedgerTokens.title(p.ink)),
+                    head('filter_month'),
+                    ChipGroup(
+                      children: [
+                        LedgerChip(
+                          label: s.t('all_months'),
+                          selected: _monthKey == null,
+                          onTap: () => pick(() => _monthKey = null),
+                        ),
+                        for (final key in months)
+                          LedgerChip(
+                            label: _monthLabel(key, bn),
+                            selected: _monthKey == key,
+                            onTap: () => pick(() => _monthKey = key),
+                          ),
+                      ],
+                    ),
+                    head('filter_account'),
+                    ChipGroup(
+                      children: [
+                        LedgerChip(
+                          label: s.t('all_accounts'),
+                          selected: _accountId == null,
+                          onTap: () => pick(() => _accountId = null),
+                        ),
+                        for (final a in store.activeAccounts)
+                          LedgerChip(
+                            label: store.accountLabel(a),
+                            selected: _accountId == a.id,
+                            onTap: () => pick(() => _accountId = a.id),
+                          ),
+                      ],
+                    ),
+                    head('filter_kind'),
+                    ChipGroup(
+                      children: [
+                        LedgerChip(
+                          label: s.t('all_kinds'),
+                          selected: _kind == null,
+                          onTap: () => pick(() => _kind = null),
+                        ),
+                        for (final kind in _kinds)
+                          LedgerChip(
+                            label: s.t('kind_$kind'),
+                            selected: _kind == kind,
+                            onTap: () => pick(() => _kind = kind),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = LedgerPalette.of(context);
@@ -120,10 +250,18 @@ class _LedgerScreenState extends State<LedgerScreen> {
     final bn = s.isBangla;
     final hidden = store.hideAmounts;
 
+    String money(int minor, {bool plus = false}) => LedgerFormat.money(
+          minor,
+          pack: pack,
+          plusForPositive: plus,
+          banglaDigits: bn,
+          hidden: hidden,
+        );
+
     final accById = {for (final a in store.accounts) a.id!: a};
     final allEntries = store.filteredEntries;
 
-    // Compute balance after each entry across full ledger
+    // The balance of its account right after each entry.
     final balAfter = BalanceHistoryEngine.balanceAfterEachEntry(
       accounts: store.accounts
           .map((a) => AccountInfo(
@@ -169,7 +307,6 @@ class _LedgerScreenState extends State<LedgerScreen> {
       entryIdsByMessage: store.entryIdsByMessage,
     );
 
-    // Filter entries
     final filtered = allEntries.where((e) {
       if (_accountId != null &&
           e.accountId != _accountId &&
@@ -177,11 +314,13 @@ class _LedgerScreenState extends State<LedgerScreen> {
         return false;
       }
       if (_kind != null && e.kind != _kind) return false;
-      if (_monthKey != null) {
-        final dt = DateTime.fromMillisecondsSinceEpoch(e.occurredAt);
-        final key =
-            '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}';
-        if (key != _monthKey) return false;
+      if (_category != null && (e.category ?? 'Other') != _category) {
+        return false;
+      }
+      if (_monthKey != null &&
+          _keyOf(DateTime.fromMillisecondsSinceEpoch(e.occurredAt)) !=
+              _monthKey) {
+        return false;
       }
       return true;
     }).toList();
@@ -205,23 +344,26 @@ class _LedgerScreenState extends State<LedgerScreen> {
           .toList(),
     );
 
-    // Open gaps matching current account/month filter
-    final openGaps = store.computedChecks.where((c) {
-      if (c.state != CheckState.open) return false;
-      if (_accountId != null && c.accountId != _accountId) return false;
-      if (_monthKey != null) {
-        final dt = DateTime.fromMillisecondsSinceEpoch(c.midAtMs);
-        final key =
-            '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}';
-        if (key != _monthKey) return false;
-      }
-      return true;
-    }).toList();
+    // Open gaps that fit the account and the month.
+    final openGaps = _kind != null || _category != null
+        ? const <ComputedCheck>[]
+        : store.computedChecks.where((c) {
+            if (c.state != CheckState.open) return false;
+            if (_accountId != null && c.accountId != _accountId) return false;
+            if (_monthKey != null &&
+                _keyOf(DateTime.fromMillisecondsSinceEpoch(c.midAtMs)) !=
+                    _monthKey) {
+              return false;
+            }
+            return true;
+          }).toList();
 
-    // Merge entries and open gaps chronologically (newest first) into DayGroups
+    // Entries and gaps by day, newest first. A gap has no hour of its own,
+    // so it comes after the entries of its day.
     final timeline = <({int atMs, LedgerEntry? entry, ComputedCheck? gap})>[
       for (final e in filtered) (atMs: e.occurredAt, entry: e, gap: null),
-      for (final g in openGaps) (atMs: g.midAtMs, entry: null, gap: g),
+      for (final g in openGaps)
+        (atMs: _startOfDay(g.midAtMs), entry: null, gap: g),
     ]..sort((a, b) => b.atMs.compareTo(a.atMs));
 
     final dayBlocks =
@@ -236,34 +378,66 @@ class _LedgerScreenState extends State<LedgerScreen> {
       }
     }
 
-    // Available months
-    final monthKeys = <String>{};
-    for (final e in allEntries) {
-      final dt = DateTime.fromMillisecondsSinceEpoch(e.occurredAt);
-      monthKeys.add(
-          '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}');
-    }
+    final monthKeys = <String>{
+      for (final e in allEntries)
+        _keyOf(DateTime.fromMillisecondsSinceEpoch(e.occurredAt)),
+    };
     final sortedMonths = monthKeys.toList()..sort((a, b) => b.compareTo(a));
+
+    Widget figure(String label, String value, {Color? color}) => Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: LedgerTokens.small(p.ink2)),
+              Text(value, style: LedgerTokens.strong(color ?? p.ink)),
+            ],
+          ),
+        );
 
     return SafeArea(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Top bar: the name of the screen, search and filters.
+          SizedBox(
+            height: 48,
+            child: Padding(
+              padding: const EdgeInsets.only(
+                left: LedgerTokens.sidePadding,
+                right: 6,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      s.t('tab_ledger'),
+                      style: LedgerTokens.strong(p.ink),
+                    ),
+                  ),
+                  if (widget.onOpenSearch != null)
+                    IconButton(
+                      icon: Icon(Icons.search, size: 20, color: p.ink),
+                      tooltip: s.t('search'),
+                      onPressed: widget.onOpenSearch,
+                    ),
+                  IconButton(
+                    icon: Icon(Icons.tune, size: 20, color: p.ink),
+                    tooltip: s.t('filters'),
+                    onPressed: () => _showFilters(sortedMonths),
+                  ),
+                ],
+              ),
+            ),
+          ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(
-              LedgerTokens.sidePadding,
-              12,
-              LedgerTokens.sidePadding,
-              8,
+            padding: const EdgeInsets.symmetric(
+              horizontal: LedgerTokens.sidePadding,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(s.t('tab_ledger'), style: LedgerTokens.title(p.ink)),
-                if (store.hasWorkItems) ...[
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
+                if (store.hasWorkItems)
+                  ChipGroup(
                     children: [
                       LedgerChip(
                         label: s.t('purse_all'),
@@ -282,79 +456,47 @@ class _LedgerScreenState extends State<LedgerScreen> {
                       ),
                     ],
                   ),
-                ],
-                const SizedBox(height: 8),
-                // Filter chips row
+                // The chips say what is showing. Each opens the choices.
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
+                      if (_category != null) ...[
+                        LedgerChip(
+                          label: s.category(_category!),
+                          selected: true,
+                          onTap: () => setState(() => _category = null),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       LedgerChip(
                         label: _monthKey == null
                             ? s.t('all_months')
-                            : _formatMonthKey(_monthKey!, bn),
+                            : _monthLabel(_monthKey!, bn),
                         selected: _monthKey != null,
-                        onTap: () {
-                          setState(() {
-                            if (_monthKey == null && sortedMonths.isNotEmpty) {
-                              _monthKey = sortedMonths.first;
-                            } else {
-                              final idx = sortedMonths.indexOf(_monthKey ?? '');
-                              if (idx < 0 || idx + 1 >= sortedMonths.length) {
-                                _monthKey = null;
-                              } else {
-                                _monthKey = sortedMonths[idx + 1];
-                              }
-                            }
-                          });
-                        },
+                        onTap: () => _showFilters(sortedMonths),
                       ),
                       const SizedBox(width: 8),
                       LedgerChip(
-                        label: _accountId == null
+                        label: _accountId == null || accById[_accountId] == null
                             ? s.t('all_accounts')
-                            : (accById[_accountId]?.name ?? s.t('all_accounts')),
+                            : store.accountLabel(accById[_accountId]!),
                         selected: _accountId != null,
-                        onTap: () {
-                          final accs = store.activeAccounts;
-                          if (accs.isEmpty) return;
-                          setState(() {
-                            if (_accountId == null) {
-                              _accountId = accs.first.id;
-                            } else {
-                              final i = accs.indexWhere((a) => a.id == _accountId);
-                              _accountId =
-                                  (i < 0 || i + 1 >= accs.length) ? null : accs[i + 1].id;
-                            }
-                          });
-                        },
+                        onTap: () => _showFilters(sortedMonths),
                       ),
                       const SizedBox(width: 8),
                       LedgerChip(
-                        label: _kind == null ? s.t('all_kinds') : _kindLabel(_kind!, s),
+                        label: _kind == null
+                            ? s.t('all_kinds')
+                            : s.t('kind_$_kind'),
                         selected: _kind != null,
-                        onTap: () {
-                          const kinds = [
-                            EntryKind.spend,
-                            EntryKind.income,
-                            EntryKind.move,
-                            EntryKind.saving,
-                          ];
-                          setState(() {
-                            if (_kind == null) {
-                              _kind = kinds.first;
-                            } else {
-                              final i = kinds.indexOf(_kind!);
-                              _kind = (i < 0 || i + 1 >= kinds.length) ? null : kinds[i + 1];
-                            }
-                          });
-                        },
+                        onTap: () => _showFilters(sortedMonths),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 10),
-                // Summary strip: In, Spent, count
+                const SizedBox(height: LedgerTokens.space8),
+                // In, Spent and the count for what is showing.
                 Container(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   decoration: BoxDecoration(
@@ -363,21 +505,39 @@ class _LedgerScreenState extends State<LedgerScreen> {
                       bottom: BorderSide(color: p.line),
                     ),
                   ),
-                  child: Wrap(
-                    spacing: 16,
-                    runSpacing: 4,
+                  child: Row(
                     children: [
-                      Text(
-                        '${s.t('in_label')} ${LedgerFormat.money(summary.inMinor, pack: pack, banglaDigits: bn, hidden: hidden)}',
-                        style: LedgerTokens.smallStrong(p.inColor),
+                      figure(
+                        s.t('in_label'),
+                        money(summary.inMinor),
+                        color: p.inColor,
+                      ),
+                      figure(s.t('spent_label'), money(summary.spentMinor)),
+                      figure(
+                        s.t('entries_label'),
+                        LedgerFormat.digits('${filtered.length}', bangla: bn),
+                      ),
+                    ],
+                  ),
+                ),
+                // The head of the table.
+                Container(
+                  height: 32,
+                  decoration: BoxDecoration(
+                    border: Border(bottom: BorderSide(color: p.lineStrong)),
+                  ),
+                  child: Row(
+                    children: [
+                      const SizedBox(width: 44),
+                      Expanded(
+                        child: Text(
+                          s.t('ledger_entry_head'),
+                          style: LedgerTokens.label(p.ink2),
+                        ),
                       ),
                       Text(
-                        '${s.t('spent_label')} ${LedgerFormat.money(summary.spentMinor, pack: pack, banglaDigits: bn, hidden: hidden)}',
-                        style: LedgerTokens.smallStrong(p.ink),
-                      ),
-                      Text(
-                        s.format('entries_count', {'count': '${filtered.length}'}),
-                        style: LedgerTokens.small(p.ink3),
+                        s.t('ledger_amount_head'),
+                        style: LedgerTokens.label(p.ink2),
                       ),
                     ],
                   ),
@@ -386,128 +546,324 @@ class _LedgerScreenState extends State<LedgerScreen> {
             ),
           ),
 
-          // Lazy ListView.builder over DayGroups (passes M9 20,000-entry lazy scroll requirement!)
+          // The days are built as they come into view.
           Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.fromLTRB(
-                LedgerTokens.sidePadding,
-                0,
-                LedgerTokens.sidePadding,
-                28,
-              ),
-              itemCount: dayBlocks.length,
-              itemBuilder: (context, index) {
-                final block = dayBlocks[index];
-                final dayStr = bn
-                    ? LedgerFormat.toBanglaDigits(block.day.day.toString())
-                    : block.day.day.toString();
-                final wdStr = LedgerFormat.weekdayShort(block.day.weekday, bangla: bn);
-
-                return DayGroup(
-                  dayNumber: dayStr,
-                  weekday: wdStr,
-                  children: [
-                    for (final item in block.items)
-                      if (item.gap != null)
-                        Builder(builder: (context) {
-                          final g = item.gap!;
-                          final accName = accById[g.accountId]?.name ?? '';
-                          return EntryRow(
-                            title: g.waitingForReview
-                                ? s.t('waiting_for_answer')
-                                : s.t('not_explained'),
-                            subtitle: accName,
-                            amountText: LedgerFormat.money(
-                              g.gapMinor.abs(),
-                              pack: pack,
-                              banglaDigits: bn,
-                              hidden: hidden,
-                            ),
-                            type: EntryRowType.ask,
-                            onTap: widget.onOpenGap != null
-                                ? () => widget.onOpenGap!(g)
-                                : null,
-                          );
-                        })
-                      else
-                        Builder(builder: (context) {
-                          final e = item.entry!;
-                          final acc = e.accountId != null ? accById[e.accountId!] : null;
-                          final accName = acc == null
-                              ? ''
-                              : (acc.type == AccountType.cash
-                                  ? s.t('cash_name')
-                                  : acc.name);
-                          final isIn = e.kind == EntryKind.income ||
-                              e.kind == EntryKind.refund ||
-                              e.kind == EntryKind.paidBack;
-                          final isMoved =
-                              e.kind == EntryKind.move || e.kind == EntryKind.saving;
-                          final afterBal = e.id != null ? balAfter[e.id!] : null;
-                          final subParts = <String>[
-                            if (e.category != null && e.category!.isNotEmpty) e.category!,
-                            if (accName.isNotEmpty) accName,
-                            LedgerFormat.time12h(
-                              DateTime.fromMillisecondsSinceEpoch(e.occurredAt),
-                              bangla: bn,
-                            ),
-                          ];
-                          return EntryRow(
-                            title: (e.party?.isNotEmpty ?? false)
-                                ? e.party!
-                                : _kindLabel(e.kind, s),
-                            subtitle: subParts.join(' · '),
-                            amountText: LedgerFormat.money(
-                              e.amountMinor,
-                              pack: pack,
-                              plusForPositive: isIn,
-                              banglaDigits: bn,
-                              hidden: hidden,
-                            ),
-                            balanceAfterText: afterBal != null
-                                ? LedgerFormat.money(
-                                    afterBal,
-                                    pack: pack,
-                                    banglaDigits: bn,
-                                    hidden: hidden,
-                                  )
-                                : null,
-                            type: isIn
-                                ? EntryRowType.inFlow
-                                : (isMoved ? EntryRowType.moved : EntryRowType.outFlow),
-                            onTap: () => widget.onOpenEntry(e),
-                            onLongPress: () => _showRowMenu(e),
-                          );
-                        }),
-                  ],
-                );
-              },
-            ),
+            child: dayBlocks.isEmpty
+                ? Align(
+                    alignment: Alignment.topLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.all(LedgerTokens.sidePadding),
+                      child: Text(
+                        s.t('nothing_in_ledger'),
+                        style: LedgerTokens.body(p.ink2),
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(
+                      LedgerTokens.sidePadding,
+                      0,
+                      LedgerTokens.sidePadding,
+                      LedgerTokens.space28,
+                    ),
+                    itemCount: dayBlocks.length,
+                    itemBuilder: (context, index) {
+                      final block = dayBlocks[index];
+                      return DayGroup(
+                        dayNumber: LedgerFormat.digits(
+                          '${block.day.day}',
+                          bangla: bn,
+                        ),
+                        weekday: LedgerFormat.weekdayShort(
+                          block.day.weekday,
+                          bangla: bn,
+                        ),
+                        children: [
+                          for (final item in block.items)
+                            if (item.gap != null)
+                              _gapRow(item.gap!, s, bn, money, accById)
+                            else
+                              _entryRow(
+                                item.entry!,
+                                s,
+                                money,
+                                accById,
+                                balAfter,
+                              ),
+                        ],
+                      );
+                    },
+                  ),
           ),
         ],
       ),
     );
   }
 
-  String _formatMonthKey(String key, bool bn) {
-    final parts = key.split('-');
-    if (parts.length != 2) return key;
-    final m = int.tryParse(parts[1]) ?? 1;
-    final y = bn ? LedgerFormat.toBanglaDigits(parts[0]) : parts[0];
-    return '${LedgerFormat.monthShort(m, bangla: bn)} $y';
+  Widget _gapRow(
+    ComputedCheck g,
+    AppStrings s,
+    bool bn,
+    String Function(int minor, {bool plus}) money,
+    Map<int, Account> accById,
+  ) {
+    final acc = accById[g.accountId];
+    final from = DateTime.fromMillisecondsSinceEpoch(g.fromAtMs);
+    final to = DateTime.fromMillisecondsSinceEpoch(g.toAtMs);
+    // "19 to 21 Dec", or "30 Nov to 2 Dec" across two months.
+    final sameMonth = from.year == to.year && from.month == to.month;
+    final days = s.format('days_range', {
+      'from': sameMonth
+          ? LedgerFormat.digits('${from.day}', bangla: bn)
+          : LedgerFormat.shortDate(from, bangla: bn),
+      'to': LedgerFormat.shortDate(to, bangla: bn),
+    });
+    return EntryRow(
+      dense: true,
+      title:
+          g.waitingForReview ? s.t('waiting_for_answer') : s.t('not_explained'),
+      subtitle: [
+        if (acc != null) widget.store.accountLabel(acc),
+        days,
+      ].join(', '),
+      subtitleColor: LedgerPalette.of(context).alert,
+      amountText: money(g.gapMinor.abs()),
+      type: EntryRowType.ask,
+      onTap: widget.onOpenGap != null ? () => widget.onOpenGap!(g) : null,
+    );
   }
 
-  String _kindLabel(String kind, dynamic s) {
-    return switch (kind) {
-      EntryKind.income => s.t('kind_income'),
-      EntryKind.move => s.t('kind_move'),
-      EntryKind.saving => s.t('kind_saving'),
-      EntryKind.refund => s.t('kind_refund'),
-      EntryKind.lent => s.t('kind_lent'),
-      EntryKind.paidBack => s.t('kind_paid_back'),
-      EntryKind.borrowed => s.t('kind_borrowed'),
-      EntryKind.repaid => s.t('kind_repaid'),
-      _ => s.t('kind_spend'),
-    };
+  Widget _entryRow(
+    LedgerEntry e,
+    AppStrings s,
+    String Function(int minor, {bool plus}) money,
+    Map<int, Account> accById,
+    Map<int, int> balAfter,
+  ) {
+    final isIn = e.kind == EntryKind.income ||
+        e.kind == EntryKind.refund ||
+        e.kind == EntryKind.paidBack;
+    final isMoved = e.kind == EntryKind.move || e.kind == EntryKind.saving;
+    final words = entryRowWords(widget.store, e, accById, (m) => money(m));
+
+    final after = e.id != null ? balAfter[e.id!] : null;
+    return EntryRow(
+      dense: true,
+      title: words.title,
+      subtitle: words.subtitle,
+      amountText: money(e.amountMinor, plus: isIn),
+      balanceAfterText: after != null ? money(after) : null,
+      type: isIn
+          ? EntryRowType.inFlow
+          : (isMoved ? EntryRowType.moved : EntryRowType.outFlow),
+      onTap: () => widget.onOpenEntry(e),
+      onLongPress: () => _showRowMenu(e),
+    );
   }
+
+  static int _startOfDay(int ms) {
+    final dt = DateTime.fromMillisecondsSinceEpoch(ms);
+    return DateTime(dt.year, dt.month, dt.day).millisecondsSinceEpoch;
+  }
+
+  /// "December" for a month of this year, "Dec 2025" for an earlier one.
+  String _monthLabel(String key, bool bn) {
+    final parts = key.split('-');
+    if (parts.length != 2) return key;
+    final y = int.tryParse(parts[0]) ?? widget.store.now.year;
+    final m = int.tryParse(parts[1]) ?? 1;
+    if (y == widget.store.now.year) {
+      return LedgerFormat.monthFull(m, bangla: bn);
+    }
+    return '${LedgerFormat.monthShort(m, bangla: bn)} '
+        '${LedgerFormat.digits('$y', bangla: bn)}';
+  }
+}
+
+/// One part is cut off and given its own category. The rest stays as it
+/// was, and the two add up to the entry exactly.
+/// The two lines of an entry's row, as the Ledger words them: who or what on
+/// the first, then the category, the account and any charge.
+({String title, String subtitle}) entryRowWords(
+  LedgerStore store,
+  LedgerEntry e,
+  Map<int, Account> accById,
+  String Function(int minor) money,
+) {
+  final s = store.strings;
+  final acc = e.accountId != null ? accById[e.accountId!] : null;
+  final to = e.toAccountId != null ? accById[e.toAccountId!] : null;
+
+  String where(Account a) => a.type == AccountType.cash && a.name == 'Cash'
+      ? s.t('cash_in_line')
+      : store.accountLabel(a);
+
+  final party = store.partyLabel(e.party);
+  final category = s.category(e.category);
+
+  if (e.kind == EntryKind.move && acc != null && to != null) {
+    // A move shows the account it left, and where it went.
+    return (
+      title: s.format('move_title', {
+        'from': store.accountLabel(acc),
+        'to': store.accountLabel(to),
+      }),
+      subtitle: s.t('own_money_moved'),
+    );
+  }
+  if (e.kind == EntryKind.refund && party.isNotEmpty) {
+    // "Cashback, Shwapno": what came back, and from whom.
+    return (
+      title: '${category.isNotEmpty ? category : s.t('kind_refund')}, $party',
+      subtitle: acc == null ? '' : where(acc),
+    );
+  }
+  final what = category.isNotEmpty
+      ? category
+      : switch (e.kind) {
+          EntryKind.income => s.t('ledger_income'),
+          EntryKind.saving => s.t('ledger_saving'),
+          EntryKind.spend => '',
+          _ => s.t('kind_${e.kind}'),
+        };
+  return (
+    title: party.isNotEmpty
+        ? party
+        : (what.isNotEmpty ? what : s.t('kind_${e.kind}')),
+    subtitle: [
+      if (party.isNotEmpty && what.isNotEmpty) what,
+      if (acc != null) where(acc),
+      if (e.feeMinor > 0)
+        s.format('charge_in_line', {'amount': money(e.feeMinor)}),
+    ].join(', '),
+  );
+}
+
+void showSplitSheet(
+  BuildContext context,
+  LedgerStore store,
+  LedgerEntry entry,
+) {
+  final s = store.strings;
+  final pack = store.primaryPack;
+  final bn = s.isBangla;
+  String typed = '';
+  String category = kStartingCategories.firstWhere(
+    (c) => c != (entry.category ?? ''),
+    orElse: () => kStartingCategories.first,
+  );
+
+  String money(int minor) =>
+      LedgerFormat.money(minor, pack: pack, banglaDigits: bn);
+
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    builder: (ctx) {
+      final p = LedgerPalette.of(ctx);
+      return StatefulBuilder(
+        builder: (ctx, setSheet) {
+          final part = MoneyMinor.tryParse(
+            LedgerFormat.toLatinDigits(typed.trim()),
+          );
+          final fits =
+              part != null && part > 0 && part < entry.amountMinor;
+          final rest = fits ? entry.amountMinor - part : entry.amountMinor;
+          // Money that only moved has no category: the part that is cut
+          // off becomes spending, and the rest stays what it was.
+          final moved =
+              entry.kind == EntryKind.move || entry.kind == EntryKind.saving;
+          final keeps = s.category(entry.category).isNotEmpty
+              ? s.category(entry.category)
+              : (moved ? s.t('kind_${entry.kind}') : s.t('cat_other'));
+          return SafeArea(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                LedgerTokens.sidePadding,
+                LedgerTokens.space20,
+                LedgerTokens.sidePadding,
+                LedgerTokens.space20 + MediaQuery.viewInsetsOf(ctx).bottom,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(s.t('split_title'), style: LedgerTokens.title(p.ink)),
+                  const SizedBox(height: LedgerTokens.space4),
+                  Text(
+                    '${store.partyLabel(entry.party)} ${money(entry.amountMinor)}'
+                        .trim(),
+                    style: LedgerTokens.small(p.ink2),
+                  ),
+                  const SizedBox(height: LedgerTokens.space12),
+                  TextField(
+                    autofocus: true,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(
+                        RegExp(r'[0-9০-৯.,]'),
+                      ),
+                    ],
+                    decoration: InputDecoration(
+                      labelText: s.t('split_amount_label'),
+                      errorText: part != null && part > 0 && !fits
+                          ? s.format('split_too_much', {
+                              'amount': money(entry.amountMinor),
+                            })
+                          : null,
+                    ),
+                    onChanged: (text) => setSheet(() => typed = text),
+                  ),
+                  const SizedBox(height: LedgerTokens.space12),
+                  ChipGroup(
+                    children: [
+                      for (final cat in kStartingCategories)
+                        LedgerChip(
+                          label: s.category(cat),
+                          selected: category == cat,
+                          onTap: () => setSheet(() => category = cat),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: LedgerTokens.space8),
+                  Text(
+                    s.format('split_rest', {
+                      'amount': money(rest),
+                      'category': keeps,
+                    }),
+                    style: LedgerTokens.small(p.ink2),
+                  ),
+                  const SizedBox(height: LedgerTokens.space16),
+                  LedgerButton(
+                    label: s.t('split'),
+                    expand: true,
+                    onPressed: !fits
+                        ? null
+                        : () async {
+                            Navigator.pop(ctx);
+                            await store.repos?.entries.splitEntry(
+                              entry.id!,
+                              [
+                                EntrySplit(
+                                  amountMinor: part,
+                                  category: category,
+                                  kind: moved ? EntryKind.spend : null,
+                                ),
+                                EntrySplit(amountMinor: rest),
+                              ],
+                              nowMs: store.now.millisecondsSinceEpoch,
+                            );
+                            await store.reload();
+                          },
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+    },
+  );
 }

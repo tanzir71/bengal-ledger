@@ -167,4 +167,16 @@ Future<void> createSchemaV5(DatabaseExecutor db) async {
       'CREATE INDEX IF NOT EXISTS idx_entries_account_ref ON entries(account_id, reference)');
   await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_messages_account_received ON messages(account_id, received_at)');
+  await ensureLookupIndexes(db);
+}
+
+/// Indexes for two look-ups that are made for every message read: the
+/// entries of a message, and the entries that go to an account. Without them
+/// each look-up reads its whole table, and a long inbox takes minutes.
+/// Made on every open, so that a ledger from 2.0.0 gets them too.
+Future<void> ensureLookupIndexes(DatabaseExecutor db) async {
+  await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_entry_messages_message ON entry_messages(message_id)');
+  await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_entries_to_account_occurred ON entries(to_account_id, occurred_at)');
 }

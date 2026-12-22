@@ -30,7 +30,9 @@ class LedgerTheme {
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
-        titleTextStyle: LedgerTokens.title(p.ink),
+        // As drawn: the name of the screen sits small beside the arrow.
+        titleSpacing: 2,
+        titleTextStyle: LedgerTokens.strong(p.ink),
       ),
       textTheme: TextTheme(
         displaySmall: LedgerTokens.total(p.ink),

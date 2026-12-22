@@ -16,8 +16,16 @@ import 'package:bengal_ledger/parsing/packs/packs.dart';
 import 'package:bengal_ledger/platform/inbox_source.dart';
 import 'package:bengal_ledger/screens/home_screen.dart';
 
-Future<({LedgerStore store, SyncReport report, Map<String, dynamic> exp})>
-    _loadKenyaWeek() async {
+import 'support/review_answers.dart';
+
+Future<
+    ({
+      LedgerStore store,
+      SyncReport report,
+      Map<String, dynamic> exp,
+      int entriesBeforeAnswers,
+      int answered,
+    })> _loadKenyaWeek() async {
   final marketsJson = jsonDecode(
     File('handover/data/markets.json').readAsStringSync(),
   ) as Map<String, dynamic>;
@@ -70,9 +78,20 @@ Future<({LedgerStore store, SyncReport report, Map<String, dynamic> exp})>
   );
   final report = await sync.ingestMessages(msgs, nowMs: nowMs);
 
+  // Kenya is a proving pack, so its layouts ask "Is this right?" until three
+  // balances in a row agree. M15 loads the week answering each with yes.
+  final entriesBeforeAnswers = (await repos.entries.listActive()).length;
+  final answered = await answerEveryIsThisRight(sync, repos, nowMs: nowMs);
+
   final store = LedgerStore();
   await store.init(demo: false, databaseOverride: ldb);
-  return (store: store, report: report, exp: kw['expect'] as Map<String, dynamic>);
+  return (
+    store: store,
+    report: report,
+    exp: kw['expect'] as Map<String, dynamic>,
+    entriesBeforeAnswers: entriesBeforeAnswers,
+    answered: answered,
+  );
 }
 
 void main() {
@@ -86,6 +105,15 @@ void main() {
       final report = loaded.report;
       final exp = loaded.exp;
 
+      // The week has five messages in the layout for money sent or paid.
+      // The first three print balances that follow one another, so the
+      // layout proves itself on the third and all five are counted. Every
+      // other layout appears once or twice, so its seven messages ask.
+      expect(loaded.entriesBeforeAnswers, 5);
+      expect(report.waitingCount, 7);
+      expect(loaded.answered, 7);
+      expect(store.reviewMessages, isEmpty);
+
       // Account balances
       final expBals = exp['balancesMinor'] as Map<String, dynamic>;
       for (final e in expBals.entries) {
@@ -98,7 +126,7 @@ void main() {
       expect(store.putAwayMinor, exp['putAwayMinor']);
       expect(store.creditOwedMinor, exp['youOweMinor']);
 
-      final openingTotal = 125000 + 50000; // M-PESA + Cash (M-Shwari excluded)
+      const openingTotal = 125000 + 50000; // M-PESA + Cash (M-Shwari excluded)
       expect(openingTotal, exp['openingTotalMinor']);
       expect(store.totalBalanceMinor - openingTotal, exp['changeMinor']);
 
@@ -175,6 +203,7 @@ void main() {
           receivedAtMs: pochiAt,
         ),
       ], nowMs: pochiAt);
+      await answerEveryIsThisRight(sync, store.repos!, nowMs: pochiAt);
       await store.reload();
 
       expect(store.hasWorkItems, isTrue);

@@ -2,39 +2,36 @@ import 'package:flutter/material.dart';
 import '../app/tokens.dart';
 import 'ledger_chart.dart';
 
-/// App brand mark: black block with three square bars (05-design.md).
+/// The mark, as drawn on screen 01: an ink block, 56 by 52, with three
+/// ledger lines of 40, 30 and 44, each 6 high, 8 in from the left.
 class BrandMark extends StatelessWidget {
+  /// The width. The height follows from it.
   final double size;
   const BrandMark({super.key, this.size = 32});
 
   @override
   Widget build(BuildContext context) {
     final p = LedgerPalette.of(context);
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: p.ink,
-        borderRadius: BorderRadius.circular(size * 0.2),
-      ),
-      padding: EdgeInsets.all(size * 0.2),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          FractionallySizedBox(
-            widthFactor: 1.0,
-            child: Container(height: size * 0.14, color: p.onInk),
-          ),
-          FractionallySizedBox(
-            widthFactor: 0.72,
-            child: Container(height: size * 0.14, color: p.onInk),
-          ),
-          FractionallySizedBox(
-            widthFactor: 0.45,
-            child: Container(height: size * 0.14, color: p.onInk),
-          ),
-        ],
+    final u = size / 56;
+    Widget line(double top, double width) => Positioned(
+          left: 8 * u,
+          top: top * u,
+          width: width * u,
+          height: 6 * u,
+          child: ColoredBox(color: p.onInk),
+        );
+    return ExcludeSemantics(
+      child: SizedBox(
+        width: size,
+        height: 52 * u,
+        child: Stack(
+          children: [
+            Positioned.fill(child: ColoredBox(color: p.ink)),
+            line(10, 40),
+            line(23, 30),
+            line(36, 44),
+          ],
+        ),
       ),
     );
   }
@@ -82,26 +79,41 @@ class LedgerButton extends StatelessWidget {
         break;
     }
 
-    final child = Material(
-      color: bg,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(LedgerTokens.radiusControl),
-        side: border ?? BorderSide.none,
-      ),
+    // Drawn 44 high. The touch area around it is 48.
+    final child = Semantics(
+      button: true,
+      enabled: !disabled,
       child: InkWell(
         onTap: onPressed,
         borderRadius: BorderRadius.circular(LedgerTokens.radiusControl),
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: Center(
-              widthFactor: expand ? null : 1,
-              heightFactor: 1,
-              child: Text(
-                label,
-                textAlign: TextAlign.center,
-                style: LedgerTokens.strong(fg),
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: bg,
+                shape: RoundedRectangleBorder(
+                  borderRadius:
+                      BorderRadius.circular(LedgerTokens.radiusControl),
+                  side: border ?? BorderSide.none,
+                ),
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: Center(
+                    widthFactor: expand ? null : 1,
+                    heightFactor: 1,
+                    child: Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: LedgerTokens.strong(fg),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -128,31 +140,208 @@ class LedgerChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = LedgerPalette.of(context);
-    return Material(
-      color: selected ? p.ink : Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(LedgerTokens.radiusControl),
-        side: BorderSide(
-          color: selected ? p.ink : p.lineStrong,
-          width: 1,
-        ),
-      ),
+    // Drawn 30 high. The touch area around it is 48.
+    return Semantics(
+      button: true,
+      selected: selected,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(LedgerTokens.radiusControl),
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Center(
-              widthFactor: 1,
-              heightFactor: 1,
-              child: Text(
-                label,
-                style: LedgerTokens.smallStrong(selected ? p.onInk : p.ink),
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: selected ? p.ink : Colors.transparent,
+                shape: RoundedRectangleBorder(
+                  borderRadius:
+                      BorderRadius.circular(LedgerTokens.radiusControl),
+                  side: BorderSide(
+                    color: selected ? p.ink : p.lineStrong,
+                    width: 1,
+                  ),
+                ),
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 30),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                  child: Center(
+                    widthFactor: 1,
+                    heightFactor: 1,
+                    child: Text(
+                      label,
+                      style:
+                          LedgerTokens.smallStrong(selected ? p.onInk : p.ink),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A row of chips, one choice per group. The chips are drawn 30 high with a
+/// 48 touch area, so the rows sit 48 apart with no gap of their own.
+class ChipGroup extends StatelessWidget {
+  final List<Widget> children;
+
+  const ChipGroup({super.key, required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(spacing: 8, runSpacing: 0, children: children);
+  }
+}
+
+/// The top bar of a screen that opens over another one: a close icon, a
+/// small title, and a few quiet words on the right ("1 of 2").
+class LedgerCloseBar extends StatelessWidget implements PreferredSizeWidget {
+  final String title;
+  final String closeLabel;
+  final String? trailing;
+  final VoidCallback? onClose;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  /// A screen that is one step deeper has an arrow back. One that opens
+  /// over the others has a cross.
+  final bool back;
+
+  /// Icons at the right of the bar, as on screens 08, 12 and 13.
+  final List<Widget> icons;
+
+  const LedgerCloseBar({
+    super.key,
+    required this.title,
+    required this.closeLabel,
+    this.trailing,
+    this.onClose,
+    this.actionLabel,
+    this.onAction,
+    this.back = false,
+    this.icons = const [],
+  });
+
+  @override
+  Size get preferredSize => const Size.fromHeight(56);
+
+  @override
+  Widget build(BuildContext context) {
+    final p = LedgerPalette.of(context);
+    return AppBar(
+      automaticallyImplyLeading: false,
+      titleSpacing: 2,
+      leadingWidth: 56,
+      leading: IconButton(
+        tooltip: closeLabel,
+        icon: Icon(
+          back ? Icons.arrow_back : Icons.close,
+          color: p.ink,
+          size: 22,
+        ),
+        onPressed: onClose ?? () => Navigator.of(context).maybePop(),
+      ),
+      title: Text(title, style: LedgerTokens.strong(p.ink)),
+      actions: [
+        ...icons,
+        if (icons.isNotEmpty) const SizedBox(width: 6),
+        if (actionLabel != null)
+          InkWell(
+            onTap: onAction,
+            borderRadius: BorderRadius.circular(LedgerTokens.radiusControl),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+              child: Center(
+                widthFactor: 1,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Text(actionLabel!, style: LedgerTokens.small(p.ink2)),
+                ),
+              ),
+            ),
+          ),
+        if (trailing != null)
+          Padding(
+            padding: const EdgeInsets.only(right: LedgerTokens.sidePadding),
+            child: Center(
+              child: Text(trailing!, style: LedgerTokens.label(p.ink2)),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Two buttons held at the foot of a screen: a quiet one as wide as its
+/// words, and the main one filling the rest.
+class BottomActions extends StatelessWidget {
+  final String? quietLabel;
+  final VoidCallback? onQuiet;
+  final String primaryLabel;
+  final VoidCallback? onPrimary;
+
+  /// Two ways out of equal weight share the width, as on the Statement. Left
+  /// off, the quiet button is as wide as its words.
+  final bool even;
+
+  const BottomActions({
+    super.key,
+    this.quietLabel,
+    this.onQuiet,
+    required this.primaryLabel,
+    required this.onPrimary,
+    this.even = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = LedgerPalette.of(context);
+    return SafeArea(
+      top: false,
+      child: Container(
+        color: p.canvas,
+        padding: const EdgeInsets.fromLTRB(
+          LedgerTokens.sidePadding,
+          LedgerTokens.space8,
+          LedgerTokens.sidePadding,
+          LedgerTokens.space12,
+        ),
+        child: Row(
+          children: [
+            if (quietLabel != null) ...[
+              if (even)
+                Expanded(
+                  child: LedgerButton(
+                    label: quietLabel!,
+                    kind: LedgerButtonKind.quiet,
+                    onPressed: onQuiet,
+                    expand: true,
+                  ),
+                )
+              else
+                LedgerButton(
+                  label: quietLabel!,
+                  kind: LedgerButtonKind.quiet,
+                  onPressed: onQuiet,
+                ),
+              const SizedBox(width: 10),
+            ],
+            Expanded(
+              child: LedgerButton(
+                label: primaryLabel,
+                onPressed: onPrimary,
+                expand: true,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -165,50 +354,79 @@ class LedgerSwitchRow extends StatelessWidget {
   final bool value;
   final ValueChanged<bool> onChanged;
 
+  /// The rule under the row. Left out for a row that stands alone.
+  final bool ruled;
+
   const LedgerSwitchRow({
     super.key,
     required this.title,
     this.subtitle,
     required this.value,
     required this.onChanged,
+    this.ruled = true,
   });
 
   @override
   Widget build(BuildContext context) {
     final p = LedgerPalette.of(context);
-    return InkWell(
-      onTap: () => onChanged(!value),
+    return MergeSemantics(
+      child: Semantics(
+        toggled: value,
+        child: InkWell(
+          onTap: () => onChanged(!value),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(
+              border: ruled ? Border(bottom: BorderSide(color: p.line)) : null,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: LedgerTokens.strong(p.ink)),
+                      if (subtitle != null) ...[
+                        const SizedBox(height: 2),
+                        Text(subtitle!, style: LedgerTokens.small(p.ink3)),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                LedgerSwitch(value: value),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The switch as drawn: a 38 by 22 track, green when on.
+class LedgerSwitch extends StatelessWidget {
+  final bool value;
+
+  const LedgerSwitch({super.key, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = LedgerPalette.of(context);
+    return Container(
+      width: 38,
+      height: 22,
+      padding: const EdgeInsets.all(2),
+      alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+      decoration: BoxDecoration(
+        color: value ? p.inColor : p.barMuted,
+        borderRadius: BorderRadius.circular(11),
+      ),
       child: Container(
-        constraints: const BoxConstraints(minHeight: 48),
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: p.line)),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: LedgerTokens.body(p.ink)),
-                  if (subtitle != null) ...[
-                    const SizedBox(height: 2),
-                    Text(subtitle!, style: LedgerTokens.small(p.ink2)),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            Switch(
-              value: value,
-              onChanged: onChanged,
-              activeTrackColor: p.ink,
-              activeThumbColor: p.onInk,
-              inactiveTrackColor: p.sunken,
-              inactiveThumbColor: p.ink2,
-            ),
-          ],
-        ),
+        width: 18,
+        height: 18,
+        decoration: BoxDecoration(color: p.surface, shape: BoxShape.circle),
       ),
     );
   }
@@ -229,31 +447,50 @@ class SectionHead extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = LedgerPalette.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: 12, bottom: 8),
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 8,
-        runSpacing: 4,
+    final titleText = Text(title, style: LedgerTokens.strong(p.ink));
+    if (actionLabel == null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12, bottom: 8),
+        child: titleText,
+      );
+    }
+    final label = Text(actionLabel!, style: LedgerTokens.small(p.ink2));
+    if (onAction == null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12, bottom: 8),
+        child: Row(
+          children: [
+            Expanded(child: titleText),
+            const SizedBox(width: 8),
+            label,
+          ],
+        ),
+      );
+    }
+    // Words that can be tapped keep a 48 high touch box. Its upper 8 is the
+    // space above the head, so the title and the words stay on one line and
+    // the head is no taller than a plain one.
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          Text(title, style: LedgerTokens.strong(p.ink)),
-          if (actionLabel != null)
-            InkWell(
-              onTap: onAction,
-              borderRadius: BorderRadius.circular(LedgerTokens.radiusControl),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  widthFactor: 1,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: Text(actionLabel!, style: LedgerTokens.small(p.ink2)),
-                  ),
-                ),
-              ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 20, bottom: 8),
+              child: titleText,
             ),
+          ),
+          InkWell(
+            onTap: onAction,
+            borderRadius: BorderRadius.circular(LedgerTokens.radiusControl),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+              padding: const EdgeInsets.fromLTRB(12, 21, 0, 9),
+              alignment: Alignment.bottomRight,
+              child: label,
+            ),
+          ),
         ],
       ),
     );
@@ -287,22 +524,31 @@ class PageTabs extends StatelessWidget {
               InkWell(
                 onTap: () => onChanged(i),
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 48),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                    decoration: BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(
-                          color: i == index ? p.ink : Colors.transparent,
-                          width: 2,
+                  constraints:
+                      const BoxConstraints(minHeight: 48, minWidth: 48),
+                  child: Padding(
+                    // The words of one tab stand 20 from the next.
+                    padding: const EdgeInsets.only(right: LedgerTokens.space20),
+                    child: Align(
+                      alignment: Alignment.bottomLeft,
+                      widthFactor: 1,
+                      child: Container(
+                        padding: const EdgeInsets.only(top: 14, bottom: 10),
+                        decoration: BoxDecoration(
+                          border: Border(
+                            bottom: BorderSide(
+                              color: i == index ? p.ink : Colors.transparent,
+                              width: 2,
+                            ),
+                          ),
+                        ),
+                        child: Text(
+                          tabs[i],
+                          style: i == index
+                              ? LedgerTokens.smallStrong(p.ink)
+                              : LedgerTokens.small(p.ink3),
                         ),
                       ),
-                    ),
-                    child: Text(
-                      tabs[i],
-                      style: i == index
-                          ? LedgerTokens.strong(p.ink)
-                          : LedgerTokens.body(p.ink3),
                     ),
                   ),
                 ),
@@ -330,28 +576,36 @@ class RangeSelector extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = LedgerPalette.of(context);
     return Wrap(
-      spacing: 4,
-      runSpacing: 4,
       children: [
         for (int i = 0; i < labels.length; i++)
-          Material(
-            color: i == index ? p.sunken : Colors.transparent,
-            borderRadius: BorderRadius.circular(LedgerTokens.radiusControl),
+          Semantics(
+            button: true,
+            selected: i == index,
             child: InkWell(
               onTap: () => onChanged(i),
               borderRadius: BorderRadius.circular(LedgerTokens.radiusControl),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  child: Center(
-                    widthFactor: 1,
-                    heightFactor: 1,
-                    child: Text(
-                      labels[i],
-                      style: i == index
-                          ? LedgerTokens.smallStrong(p.ink)
-                          : LedgerTokens.small(p.ink3),
+                child: Center(
+                  widthFactor: 1,
+                  heightFactor: 1,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: i == index ? p.sunken : null,
+                      borderRadius:
+                          BorderRadius.circular(LedgerTokens.radiusControl),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      child: Text(
+                        labels[i],
+                        style: i == index
+                            ? LedgerTokens.smallStrong(p.ink)
+                            : LedgerTokens.small(p.ink2),
+                      ),
                     ),
                   ),
                 ),
@@ -374,6 +628,13 @@ class EntryRow extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
+  /// The rows of a long list, as in the Ledger: 54 from one to the next.
+  /// Elsewhere a row takes 58.
+  final bool dense;
+
+  /// The second line of a gap is written in the alert colour.
+  final Color? subtitleColor;
+
   const EntryRow({
     super.key,
     required this.title,
@@ -383,6 +644,8 @@ class EntryRow extends StatelessWidget {
     this.type = EntryRowType.outFlow,
     this.onTap,
     this.onLongPress,
+    this.dense = false,
+    this.subtitleColor,
   });
 
   @override
@@ -415,10 +678,8 @@ class EntryRow extends StatelessWidget {
               ? LedgerTokens.strong(p.alert)
               : LedgerTokens.strong(p.ink),
         ),
-        if (subtitle.isNotEmpty) ...[
-          const SizedBox(height: 2),
-          Text(subtitle, style: LedgerTokens.small(p.ink2)),
-        ],
+        if (subtitle.isNotEmpty)
+          Text(subtitle, style: LedgerTokens.small(subtitleColor ?? p.ink2)),
       ],
     );
 
@@ -427,10 +688,8 @@ class EntryRow extends StatelessWidget {
           isLargeText ? CrossAxisAlignment.start : CrossAxisAlignment.end,
       children: [
         Text(amountText, style: amountStyle),
-        if (balanceAfterText != null && balanceAfterText!.isNotEmpty) ...[
-          const SizedBox(height: 2),
-          Text(balanceAfterText!, style: LedgerTokens.label(p.ink3)),
-        ],
+        if (balanceAfterText != null && balanceAfterText!.isNotEmpty)
+          Text(balanceAfterText!, style: LedgerTokens.small(p.ink3)),
       ],
     );
 
@@ -439,7 +698,9 @@ class EntryRow extends StatelessWidget {
       onLongPress: onLongPress,
       child: Container(
         constraints: const BoxConstraints(minHeight: 48),
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        padding: dense
+            ? const EdgeInsets.only(top: 8, bottom: 7)
+            : const EdgeInsets.only(top: 10, bottom: 9),
         decoration: BoxDecoration(
           border: Border(bottom: BorderSide(color: p.line)),
         ),
@@ -501,9 +762,9 @@ class AccountRow extends StatelessWidget {
       children: [
         Text(
           name,
-          style: quieter ? LedgerTokens.body(p.ink2) : LedgerTokens.strong(p.ink),
+          style:
+              quieter ? LedgerTokens.body(p.ink2) : LedgerTokens.strong(p.ink),
         ),
-        const SizedBox(height: 2),
         GestureDetector(
           onTap: isAlert ? (onAlertTap ?? onTap) : null,
           child: Text(
@@ -520,17 +781,11 @@ class AccountRow extends StatelessWidget {
       children: [
         Text(
           balanceText,
-          style: quieter ? LedgerTokens.body(p.ink3) : LedgerTokens.strong(p.ink),
+          style:
+              quieter ? LedgerTokens.body(p.ink3) : LedgerTokens.strong(p.ink),
         ),
-        if (changeText != null && changeText!.isNotEmpty) ...[
-          const SizedBox(height: 2),
-          Text(
-            changeText!,
-            style: LedgerTokens.small(
-              changeText!.startsWith('+') ? p.inColor : p.ink3,
-            ),
-          ),
-        ],
+        if (changeText != null && changeText!.isNotEmpty)
+          Text(changeText!, style: LedgerTokens.small(p.ink2)),
       ],
     );
 
@@ -540,7 +795,7 @@ class AccountRow extends StatelessWidget {
         onTap: onTap,
         child: Container(
           constraints: const BoxConstraints(minHeight: 56),
-          padding: const EdgeInsets.symmetric(vertical: 10),
+          padding: const EdgeInsets.only(top: 9, bottom: 8),
           decoration: BoxDecoration(
             border: Border(bottom: BorderSide(color: p.line)),
           ),
@@ -567,7 +822,10 @@ class AccountRow extends StatelessWidget {
                       ),
                     ],
                     const SizedBox(width: 12),
-                    right,
+                    ConstrainedBox(
+                      constraints: BoxConstraints(minWidth: quieter ? 0 : 92),
+                      child: right,
+                    ),
                   ],
                 ),
         ),
@@ -638,7 +896,8 @@ class LedgerTableRow extends StatelessWidget {
             top: kind == LedgerTableRowKind.total
                 ? BorderSide(color: p.ink, width: 1.5)
                 : BorderSide.none,
-            bottom: kind == LedgerTableRowKind.line || kind == LedgerTableRowKind.head
+            bottom: kind == LedgerTableRowKind.line ||
+                    kind == LedgerTableRowKind.head
                 ? BorderSide(color: p.line)
                 : BorderSide.none,
           ),
@@ -722,32 +981,29 @@ class DayGroup extends StatelessWidget {
       );
     }
 
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 44,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(dayNumber, style: LedgerTokens.title(p.ink)),
-                  Text(weekday, style: LedgerTokens.label(p.ink3)),
-                ],
-              ),
-            ),
-          ),
-          Expanded(
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 44,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 5),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: children,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(dayNumber, style: LedgerTokens.title(p.ink)),
+                Text(weekday, style: LedgerTokens.label(p.ink3)),
+              ],
             ),
           ),
-        ],
-      ),
+        ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -759,6 +1015,13 @@ class SizeBarRow extends StatelessWidget {
   final String? changeText;
   final Color? barColor;
   final double barHeight;
+  final double labelWidth;
+
+  /// The width kept for the amount, so that the bars of every row in a block
+  /// share one scale. Without it the amount takes the room it needs.
+  final double? amountWidth;
+  final Color? amountColor;
+  final double minHeight;
   final VoidCallback? onTap;
 
   const SizeBarRow({
@@ -769,6 +1032,10 @@ class SizeBarRow extends StatelessWidget {
     this.changeText,
     this.barColor,
     this.barHeight = 10,
+    this.labelWidth = 96,
+    this.amountWidth,
+    this.amountColor,
+    this.minHeight = 40,
     this.onTap,
   });
 
@@ -781,7 +1048,8 @@ class SizeBarRow extends StatelessWidget {
 
     final bar = LayoutBuilder(
       builder: (context, constraints) {
-        final maxW = constraints.maxWidth.isFinite ? constraints.maxWidth : 120.0;
+        final maxW =
+            constraints.maxWidth.isFinite ? constraints.maxWidth : 120.0;
         final w = clamped <= 0 ? 2.0 : (maxW * clamped).clamp(2.0, maxW);
         return Align(
           alignment: Alignment.centerLeft,
@@ -797,8 +1065,8 @@ class SizeBarRow extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Container(
-        constraints: const BoxConstraints(minHeight: 40),
-        padding: const EdgeInsets.symmetric(vertical: 6),
+        constraints: BoxConstraints(minHeight: minHeight),
+        padding: EdgeInsets.symmetric(vertical: minHeight < 40 ? 4 : 6),
         child: isLargeText
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -820,7 +1088,7 @@ class SizeBarRow extends StatelessWidget {
             : Row(
                 children: [
                   SizedBox(
-                    width: 96,
+                    width: labelWidth,
                     child: Text(
                       label,
                       style: LedgerTokens.body(p.ink),
@@ -830,13 +1098,19 @@ class SizeBarRow extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(child: bar),
                   const SizedBox(width: 12),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(amountText, style: LedgerTokens.strong(p.ink)),
-                      if (changeText != null)
-                        Text(changeText!, style: LedgerTokens.label(p.ink3)),
-                    ],
+                  ConstrainedBox(
+                    constraints: BoxConstraints(minWidth: amountWidth ?? 0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          amountText,
+                          style: LedgerTokens.strong(amountColor ?? p.ink),
+                        ),
+                        if (changeText != null)
+                          Text(changeText!, style: LedgerTokens.label(p.ink3)),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -872,14 +1146,19 @@ class MessagePanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            spacing: 8,
-            runSpacing: 2,
-            children: [
-              Text(sender, style: LedgerTokens.smallStrong(p.ink)),
-              Text(timeText, style: LedgerTokens.label(p.ink3)),
-            ],
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 2,
+              children: [
+                Text(sender, style: LedgerTokens.smallStrong(p.ink)),
+                if (timeText.isNotEmpty)
+                  Text(timeText, style: LedgerTokens.label(p.ink3)),
+              ],
+            ),
           ),
           const SizedBox(height: 8),
           Text.rich(
@@ -965,12 +1244,16 @@ class LedgerTabBar extends StatelessWidget {
   final VoidCallback onAdd;
   final List<String> labels; // [Home, Ledger, People, Reports]
 
+  /// What the round button in the middle does, for a screen reader.
+  final String addLabel;
+
   const LedgerTabBar({
     super.key,
     required this.currentIndex,
     required this.onSelectTab,
     required this.onAdd,
     required this.labels,
+    this.addLabel = '',
   });
 
   @override
@@ -988,11 +1271,12 @@ class LedgerTabBar extends StatelessWidget {
           child: Row(
             children: [
               _tabItem(context, 0, Icons.home_outlined, Icons.home, labels[0]),
-              _tabItem(context, 1, Icons.receipt_long_outlined, Icons.receipt_long, labels[1]),
+              _tabItem(context, 1, Icons.receipt_long_outlined,
+                  Icons.receipt_long, labels[1]),
               Expanded(
                 child: Semantics(
                   button: true,
-                  label: 'Add an entry',
+                  label: addLabel,
                   child: InkWell(
                     onTap: onAdd,
                     child: Center(
@@ -1001,7 +1285,8 @@ class LedgerTabBar extends StatelessWidget {
                         height: 36,
                         decoration: BoxDecoration(
                           color: p.ink,
-                          borderRadius: BorderRadius.circular(LedgerTokens.radiusAddButton),
+                          borderRadius: BorderRadius.circular(
+                              LedgerTokens.radiusAddButton),
                         ),
                         child: Icon(Icons.add, color: p.onInk, size: 22),
                       ),
@@ -1009,8 +1294,10 @@ class LedgerTabBar extends StatelessWidget {
                   ),
                 ),
               ),
-              _tabItem(context, 2, Icons.people_outline, Icons.people, labels[2]),
-              _tabItem(context, 3, Icons.bar_chart_outlined, Icons.bar_chart, labels[3]),
+              _tabItem(
+                  context, 2, Icons.people_outline, Icons.people, labels[2]),
+              _tabItem(context, 3, Icons.bar_chart_outlined, Icons.bar_chart,
+                  labels[3]),
             ],
           ),
         ),

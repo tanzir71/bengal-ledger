@@ -331,12 +331,16 @@ void main() {
           party: 'PATHAO',
           amountMinor: 78000,
           minutesApart: 4,
-          firstTimeLabel: '1:10 pm · 22 Dec',
+          firstTimeLabel: '',
+          firstTime: DateTime.parse(msgs[0]['at'] as String).toLocal(),
           firstReference: 'DLN2CC22DD',
           firstMessageBody: msgs[0]['body'] as String,
-          secondTimeLabel: '1:14 pm · 22 Dec',
+          firstBalanceMinor: 362230,
+          secondTimeLabel: '',
+          secondTime: DateTime.parse(msgs[1]['at'] as String).toLocal(),
           secondReference: 'DLN2CC25GH',
           secondMessageBody: msgs[1]['body'] as String,
+          secondBalanceMinor: (pt['expect'] as Map)['balanceMinor'] as int,
           index: 1,
           totalCount: 2,
         ),
@@ -346,6 +350,19 @@ void main() {
       expect(find.text('Did you pay PATHAO twice?'), findsOneWidget);
       expect(find.text('No, two payments'), findsOneWidget);
       expect(find.text('Yes, by mistake'), findsOneWidget);
+      // The words of screen 30 in handover/05-design.md.
+      expect(find.text('Review'), findsOneWidget);
+      expect(find.text('1 of 2'), findsOneWidget);
+      expect(
+        find.text('Two payments of 780.00, four minutes apart. Both left '
+            'your bKash.'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('If it was a mistake, the app writes the message to bKash '
+            'and you send it. The app sends nothing itself.'),
+        findsOneWidget,
+      );
 
       await expectLater(
         find.byType(MaterialApp),

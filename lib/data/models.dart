@@ -2,6 +2,14 @@
 /// All money values are integer minor units (e.g. paisa, cents, kobo).
 library;
 
+/// The party of an entry that stands for money a balance check could not
+/// explain and the user chose to leave so.
+const String kGapParty = 'Not explained';
+
+/// How the ledger names the far side of a move between the user's own
+/// accounts: this, then the account's name.
+const String kOwnPartyPrefix = 'Own ';
+
 class AccountType {
   static const String bank = 'bank';
   static const String wallet = 'wallet';

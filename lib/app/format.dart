@@ -19,6 +19,24 @@ class LedgerFormat {
     return buf.toString();
   }
 
+  /// Bangla digits as the ones a number is worked out with, for what the
+  /// user types.
+  static String toLatinDigits(String input) {
+    final out = StringBuffer();
+    for (final rune in input.runes) {
+      out.writeCharCode(
+        rune >= 0x09E6 && rune <= 0x09EF ? rune - 0x09E6 + 0x30 : rune,
+      );
+    }
+    return out.toString();
+  }
+
+  /// A count as the country writes numbers: 1,284.
+  static String count(int value, {required String grouping, bool bangla = false}) {
+    final text = groupWhole(value.abs(), grouping);
+    return digits(value < 0 ? '$trueMinus$text' : text, bangla: bangla);
+  }
+
   /// Formats whole digits with either `lakh` (1,03,200) or `thousand` (103,200).
   static String groupWhole(int wholeAbs, String grouping) {
     final s = wholeAbs.toString();
@@ -175,6 +193,60 @@ class LedgerFormat {
       shortDate(dt, bangla: bangla);
 
   /// Formats e.g. "9:12 am".
+  static const _enFullDays = [
+    'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday',
+    'Sunday',
+  ];
+  static const _bnFullDays = [
+    'সোমবার', 'মঙ্গলবার', 'বুধবার', 'বৃহস্পতিবার', 'শুক্রবার', 'শনিবার',
+    'রবিবার',
+  ];
+  static const _bnMonthsIn = [
+    'জানুয়ারিতে', 'ফেব্রুয়ারিতে', 'মার্চে', 'এপ্রিলে', 'মে মাসে', 'জুনে',
+    'জুলাইয়ে', 'আগস্টে', 'সেপ্টেম্বরে', 'অক্টোবরে', 'নভেম্বরে', 'ডিসেম্বরে',
+  ];
+
+  /// "Sunday".
+  static String weekdayFull(int weekday, {bool bangla = false}) =>
+      bangla ? _bnFullDays[weekday - 1] : _enFullDays[weekday - 1];
+
+  /// The month as it stands in "December so far". Bangla needs the form that
+  /// means "in December".
+  static String monthIn(int month, {bool bangla = false}) =>
+      bangla ? _bnMonthsIn[month - 1] : _enFullMonths[month - 1];
+
+  /// "22 December".
+  static String dayMonthFull(DateTime dt, {bool bangla = false}) {
+    final d = digits(dt.day.toString(), bangla: bangla);
+    return '$d ${monthFull(dt.month, bangla: bangla)}';
+  }
+
+  /// The date in the top bar of Home: "Tue 22 Dec". Bangla writes the month
+  /// in full there, as on screen 18.
+  static String barDate(DateTime dt, {bool bangla = false}) => bangla
+      ? '${weekdayShort(dt.weekday, bangla: true)} ${dayMonthFull(dt, bangla: true)}'
+      : dayDate(dt);
+
+  /// The date under an end of a chart: "1 Dec". Bangla writes the month in
+  /// full there, as on screen 18.
+  static String axisDate(DateTime dt, {bool bangla = false}) =>
+      bangla ? dayMonthFull(dt, bangla: true) : shortDate(dt);
+
+  /// A whole amount for the scale of a chart, such as "70,000", grouped the
+  /// way the pack groups digits.
+  static String scale(
+    double major, {
+    required CountryPack pack,
+    bool bangla = false,
+  }) =>
+      money(
+        (major * 100).round(),
+        pack: pack,
+        banglaDigits: bangla,
+        wholeOnly: true,
+        signed: major < 0,
+      );
+
   static String time12h(DateTime dt, {bool bangla = false}) {
     final isPm = dt.hour >= 12;
     final h12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;

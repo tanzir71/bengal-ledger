@@ -140,60 +140,94 @@ class _YearScreenState extends State<YearScreen> {
 
     final fromDateShort = LedgerFormat.shortDate(chosenFy.from, bangla: bn);
     final toDateShort = LedgerFormat.shortDate(asOfEnd, bangla: bn);
+    String year(DateTime d) => LedgerFormat.digits('${d.year}', bangla: bn);
+    // "Jul 2026 to Jun 2027", or the year alone where it starts in January.
+    String yearName(({DateTime from, DateTime to, String label}) fy) =>
+        fy.from.month == 1
+            ? year(fy.from)
+            : s.format('year_range', {
+                'from':
+                    '${LedgerFormat.monthShort(fy.from.month, bangla: bn)} ${year(fy.from)}',
+                'to':
+                    '${LedgerFormat.monthShort(fy.to.month, bangla: bn)} ${year(fy.to)}',
+              });
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(s.t('year'), style: LedgerTokens.title(p.ink)),
-        actions: [
+      appBar: LedgerCloseBar(
+        back: true,
+        title: s.t('year'),
+        closeLabel: s.t('back'),
+        icons: [
           IconButton(
             tooltip: s.t('statement'),
-            icon: Icon(Icons.download_outlined, color: p.ink),
+            icon: Icon(Icons.download_outlined, color: p.ink, size: 22),
             onPressed: _openExport,
           ),
         ],
       ),
+      bottomNavigationBar: BottomActions(
+        quietLabel: s.t('spreadsheet'),
+        onQuiet: _openExport,
+        primaryLabel: s.t('pdf'),
+        onPrimary: _openExport,
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(
           LedgerTokens.space20,
-          LedgerTokens.space8,
+          0,
           LedgerTokens.space20,
-          LedgerTokens.space28,
+          LedgerTokens.space20,
         ),
         children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
+          ChipGroup(
             children: [
               LedgerChip(
-                label: curFy.label,
+                label: yearName(curFy),
                 selected: _yearOffset == 0,
                 onTap: () => setState(() => _yearOffset = 0),
               ),
               LedgerChip(
-                label: prevFy.label,
+                label: yearName(prevFy),
                 selected: _yearOffset == -1,
                 onTap: () => setState(() => _yearOffset = -1),
               ),
             ],
           ),
-          const SizedBox(height: LedgerTokens.space20),
+          const SizedBox(height: LedgerTokens.space12),
           Text(
-            'Came in, $fromDateShort to $toDateShort',
-            style: LedgerTokens.label(p.ink3),
+            s.format('year_came_in', {
+              'from': fromDateShort,
+              'to': toDateShort,
+            }),
+            style: LedgerTokens.small(p.ink2),
           ),
-          const SizedBox(height: 2),
-          Text(
-            fmt(cf.inMinor, showSign: true),
-            style: LedgerTokens.total(p.ink),
+          Builder(
+            builder: (_) {
+              final parts = LedgerFormat.splitMoney(
+                cf.inMinor,
+                pack: pack,
+                showSign: true,
+                banglaDigits: bn,
+                hidden: widget.store.hideAmounts,
+              );
+              return SplitMoneyText(
+                prefix: parts.prefix,
+                whole: parts.whole,
+                decimal: parts.decimal,
+                style: LedgerTokens.total(p.ink),
+              );
+            },
           ),
           const SizedBox(height: LedgerTokens.space20),
           LedgerTableRow(
-            label: _yearOffset == 0 ? 'This year so far' : chosenFy.label,
+            label: _yearOffset == 0 ? s.t('year_so_far') : yearName(chosenFy),
             primaryValue: '',
             kind: LedgerTableRowKind.head,
           ),
           LedgerTableRow(
-            label: 'Balance on $fromDateShort ${chosenFy.from.year}',
+            label: s.format('balance_on', {
+              'date': '$fromDateShort ${year(chosenFy.from)}',
+            }),
             primaryValue: fmt(cf.openingMinor),
             kind: LedgerTableRowKind.line,
           ),
@@ -204,13 +238,13 @@ class _YearScreenState extends State<YearScreen> {
           ),
           for (final src in sources)
             LedgerTableRow(
-              label: src.key,
+              label: widget.store.partyLabel(src.key),
               primaryValue: fmt(src.value),
               kind: LedgerTableRowKind.sub,
             ),
           if (cf.paidBackMinor != 0)
             LedgerTableRow(
-              label: 'Paid back to you',
+              label: s.t('year_paid_back'),
               primaryValue: fmt(cf.paidBackMinor),
               kind: LedgerTableRowKind.line,
             ),
@@ -221,7 +255,7 @@ class _YearScreenState extends State<YearScreen> {
           ),
           if (cf.chargesMinor != 0)
             LedgerTableRow(
-              label: 'of it, charges',
+              label: s.t('of_it_charges'),
               primaryValue: fmt(cf.chargesMinor),
               kind: LedgerTableRowKind.sub,
             ),
@@ -244,7 +278,9 @@ class _YearScreenState extends State<YearScreen> {
               kind: LedgerTableRowKind.line,
             ),
           LedgerTableRow(
-            label: 'Balance on $toDateShort ${asOfEnd.year}',
+            label: s.format('balance_on', {
+              'date': '$toDateShort ${year(asOfEnd)}',
+            }),
             primaryValue: fmt(cf.closingMinor),
             kind: LedgerTableRowKind.total,
           ),
@@ -284,27 +320,6 @@ class _YearScreenState extends State<YearScreen> {
           ),
           const SizedBox(height: LedgerTokens.space16),
           Text(s.t('year_tax_note'), style: LedgerTokens.small(p.ink2)),
-          const SizedBox(height: LedgerTokens.space20),
-          Row(
-            children: [
-              Expanded(
-                child: LedgerButton(
-                  label: s.t('spreadsheet'),
-                  kind: LedgerButtonKind.quiet,
-                  expand: true,
-                  onPressed: _openExport,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: LedgerButton(
-                  label: s.t('pdf'),
-                  expand: true,
-                  onPressed: _openExport,
-                ),
-              ),
-            ],
-          ),
         ],
       ),
     );
@@ -335,9 +350,16 @@ class _BalanceOnDateScreenState extends State<BalanceOnDateScreen> {
     _date = widget.initialDate ?? widget.store.now;
   }
 
+  /// The account's name the way the screens write it.
+  String _accountName(String stored) {
+    for (final a in widget.store.accounts) {
+      if (a.name == stored) return widget.store.accountLabel(a);
+    }
+    return stored;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final p = LedgerPalette.of(context);
     final s = widget.store.strings;
     final pack = widget.store.primaryPack;
     final bn = s.isBangla;
@@ -396,15 +418,17 @@ class _BalanceOnDateScreenState extends State<BalanceOnDateScreen> {
         : LedgerFormat.money(m, pack: pack, showSign: showSign, banglaDigits: bn);
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(s.t('balance_on_date'), style: LedgerTokens.title(p.ink)),
+      appBar: LedgerCloseBar(
+        back: true,
+        title: s.t('balance_on_date'),
+        closeLabel: s.t('back'),
       ),
       body: ListView(
         padding: const EdgeInsets.all(LedgerTokens.space20),
         children: [
           LedgerButton(
-            label:
-                '${LedgerFormat.shortDate(_date, bangla: bn)} ${_date.year}',
+            label: '${LedgerFormat.shortDate(_date, bangla: bn)} '
+                '${LedgerFormat.digits('${_date.year}', bangla: bn)}',
             kind: LedgerButtonKind.quiet,
             onPressed: () async {
               final picked = await showDatePicker(
@@ -419,8 +443,10 @@ class _BalanceOnDateScreenState extends State<BalanceOnDateScreen> {
           const SizedBox(height: LedgerTokens.space20),
           for (final e in res.byAccount.entries)
             AccountRow(
-              name: e.key,
-              statusLine: 'End of ${LedgerFormat.shortDate(_date, bangla: bn)}',
+              name: _accountName(e.key),
+              statusLine: s.format('end_of_date', {
+                'date': LedgerFormat.shortDate(_date, bangla: bn),
+              }),
               balanceText: fmt(e.value),
             ),
           const SizedBox(height: LedgerTokens.space12),

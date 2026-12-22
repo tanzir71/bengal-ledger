@@ -320,7 +320,36 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      expect(find.text('statement.csv, for bKash'), findsOneWidget);
+      // The words of handover/screens/27-bring-in-a-statement.png.
+      for (final words in [
+        'Bring in a statement',
+        'statement.csv, for bKash',
+        '12 rows, 1 to 22 December',
+        'Already in your ledger',
+        '11',
+        'Could not read',
+        'Columns in the file',
+        'Date and time',
+        'What it was',
+        'Money out',
+        'Money in',
+        'Balance after',
+        // The file's own names for its columns, on the right.
+        'Date',
+        'Details',
+        'Out',
+        'In',
+        'Balance',
+        'Sun 20 Dec, 2:10 pm \u00B7 bKash',
+        '320.00',
+        'Cancel',
+      ]) {
+        expect(find.text(words), findsOneWidget, reason: words);
+      }
+      // "New" names both the count and the list, and the file calls its
+      // charge column what the app calls it.
+      expect(find.text('New'), findsNWidgets(2));
+      expect(find.text('Charge'), findsNWidgets(2));
       expect(find.text('FOOD COURT'), findsOneWidget);
       expect(find.text('This closes the 320.00 gap in bKash'), findsOneWidget);
       expect(find.text('Add 1 entry'), findsOneWidget);

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'app/ledger_store.dart';
@@ -8,20 +10,26 @@ import 'data/models.dart';
 import 'ledger/balance_check.dart';
 import 'ledger/reports.dart';
 import 'ledger/totals.dart';
+import 'platform/incoming_source.dart';
+import 'platform/proof_source.dart';
 import 'screens/account_screen.dart';
 import 'screens/add_entry_screen.dart';
 import 'screens/coming_up_screen.dart';
 import 'screens/entry_detail_screen.dart';
+import 'screens/first_run_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/ledger_screen.dart';
 import 'screens/missing_money_screen.dart';
+import 'screens/not_confirmed_screen.dart';
 import 'screens/people_screen.dart';
 import 'screens/person_screen.dart';
 import 'screens/reports_screen.dart';
 import 'screens/review_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/statement_import_screen.dart';
 import 'screens/statement_screen.dart';
+import 'screens/what_app_can_do_screen.dart';
 import 'screens/where_you_bank_screen.dart';
 import 'screens/year_screen.dart';
 
@@ -36,33 +44,132 @@ void main() async {
 class BengalLedgerApp extends StatefulWidget {
   final LedgerStore? store;
 
-  const BengalLedgerApp({super.key, this.store});
+  /// What Android hands over when the app is opened from outside.
+  final IncomingSource incoming;
+
+  /// Where screen 28 gets its proof. Left out, it asks Android, and the demo
+  /// shows the three permissions of the release build.
+  final ProofSource? proofSource;
+
+  /// The time, for the lock. Tests give their own.
+  final DateTime Function() clock;
+
+  /// How long the app may be away before it asks to be unlocked again.
+  static const Duration lockAfter = Duration(minutes: 1);
+
+  const BengalLedgerApp({
+    super.key,
+    this.store,
+    this.incoming = const AndroidIncomingSource(),
+    this.proofSource,
+    this.clock = DateTime.now,
+  });
 
   @override
   State<BengalLedgerApp> createState() => _BengalLedgerAppState();
 }
 
-class _BengalLedgerAppState extends State<BengalLedgerApp> {
+class _BengalLedgerAppState extends State<BengalLedgerApp>
+    with WidgetsBindingObserver {
   late final LedgerStore _store;
   late final bool _ownsStore;
   final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
 
+  /// The open tab: 0 = Home, 1 = Ledger, 2 = People, 3 = Reports.
+  final ValueNotifier<int> _tab = ValueNotifier<int>(0);
+
+  DateTime? _leftAt;
+  bool _wasOpen = false;
+  bool _takingIncoming = false;
+
+  /// Unlocked, past the first run, and ready: the ledger is on screen.
+  bool get _open => _store.ready && !_store.locked && _store.firstRunDone;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _ownsStore = widget.store == null;
     _store = widget.store ?? LedgerStore();
+    _store.addListener(_onStore);
     if (!_store.ready) {
       _store.init(demo: kDemoMode);
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _onStore());
     }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _store.removeListener(_onStore);
     if (_ownsStore) {
       _store.disposeStore();
     }
+    _tab.dispose();
     super.dispose();
+  }
+
+  /// The ledger has just come on screen: at the start, after the first run,
+  /// or after the lock. Read what is new and take what was handed over.
+  void _onStore() {
+    final open = _open;
+    if (open && !_wasOpen) {
+      _wasOpen = true;
+      _onOpened();
+    } else if (!open) {
+      _wasOpen = false;
+    }
+  }
+
+  void _onOpened() {
+    // Not awaited: Home shows what is there while the inbox is read.
+    unawaited(_store.readInbox());
+    unawaited(_takeIncoming());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+        _leftAt ??= widget.clock();
+      case AppLifecycleState.resumed:
+        final leftAt = _leftAt;
+        _leftAt = null;
+        if (leftAt != null &&
+            _store.appLockEnabled &&
+            widget.clock().difference(leftAt) >= BengalLedgerApp.lockAfter) {
+          _store.lockApp();
+          return;
+        }
+        if (_open) _onOpened();
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.detached:
+        break;
+    }
+  }
+
+  /// Text shared from the messages app, and the home-screen shortcut.
+  Future<void> _takeIncoming() async {
+    if (_takingIncoming) return;
+    _takingIncoming = true;
+    try {
+      final text = await widget.incoming.takeSharedText();
+      final ctx = _navKey.currentContext;
+      if (text != null && ctx != null && ctx.mounted) {
+        await takeIncomingText(
+          ctx,
+          _store,
+          text,
+          origin: MessageOrigin.shared,
+        );
+      }
+      final shortcut = await widget.incoming.takeShortcut();
+      if (shortcut == 'add_entry') _openAdd();
+    } finally {
+      _takingIncoming = false;
+    }
   }
 
   @override
@@ -77,6 +184,19 @@ class _BengalLedgerAppState extends State<BengalLedgerApp> {
           darkTheme: LedgerTheme.dark(),
           themeMode: ThemeMode.system,
           debugShowCheckedModeBanner: false,
+          // The lock covers every screen, the ones opened over Home too.
+          builder: (context, child) {
+            final locked = _store.ready && _store.locked;
+            return Stack(
+              children: [
+                Offstage(
+                  offstage: locked,
+                  child: child ?? const SizedBox.shrink(),
+                ),
+                if (locked) Positioned.fill(child: LockScreen(store: _store)),
+              ],
+            );
+          },
           home: _buildRoot(context),
         );
       },
@@ -88,69 +208,50 @@ class _BengalLedgerAppState extends State<BengalLedgerApp> {
     if (!_store.ready) {
       return Scaffold(
         body: Center(
-          child: Text(s.t('app_name'), style: LedgerTokens.title(LedgerTokens.lightPalette.ink)),
+          child: Text(
+            s.t('app_name'),
+            style: LedgerTokens.title(LedgerTokens.lightPalette.ink),
+          ),
         ),
       );
     }
 
-    if (_store.locked) {
-      return LockScreen(store: _store);
+    if (!_store.firstRunDone) {
+      return FirstRunFlow(
+        store: _store,
+        onOpenProof: _openProof,
+        onPasteMessage: _pasteMessage,
+        onBringStatement: _bringStatement,
+      );
     }
 
     return LedgerShell(
       store: _store,
-      onAdd: () => _navKey.currentState?.push(
-        MaterialPageRoute<void>(builder: (_) => AddEntryScreen(store: _store)),
-      ),
+      onAdd: _openAdd,
+      tab: _tab,
       tabViews: [
         HomeScreen(
           store: _store,
-          onOpenSearch: () => _navKey.currentState?.push(
-            MaterialPageRoute<void>(
-              builder: (_) => SearchScreen(
-                store: _store,
-                onOpenEntry: _openEntry,
+          onRefresh: () async {
+            await _store.readInbox();
+          },
+          onOpenSearch: () => _push(
+            (_) => SearchScreen(store: _store, onOpenEntry: _openEntry),
+          ),
+          onOpenSettings: () => _push(
+            (_) => SettingsScreen(
+              store: _store,
+              onOpenCountry: () => _push(
+                (_) => WhereYouBankScreen(store: _store, fromSettings: true),
               ),
+              onOpenWhatAppCanDo: _openProof,
+              onOpenPasteMessage: _pasteMessage,
+              onOpenStatementImport: _bringStatement,
+              onOpenAccount: _openAccount,
             ),
           ),
-          onOpenSettings: () => _navKey.currentState?.push(
-            MaterialPageRoute<void>(
-              builder: (_) => SettingsScreen(
-                store: _store,
-                onOpenCountry: () => _navKey.currentState?.push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => WhereYouBankScreen(
-                      store: _store,
-                      fromSettings: true,
-                    ),
-                  ),
-                ),
-                onOpenAccount: (Account acc) => _navKey.currentState?.push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => AccountScreen(
-                      store: _store,
-                      accountId: acc.id!,
-                      onOpenEntry: _openEntry,
-                      onOpenGap: _openGap,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          onOpenReview: () => _navKey.currentState?.push(
-            MaterialPageRoute<void>(builder: (_) => ReviewScreen(store: _store)),
-          ),
-          onOpenAccount: (Account acc) => _navKey.currentState?.push(
-            MaterialPageRoute<void>(
-              builder: (_) => AccountScreen(
-                store: _store,
-                accountId: acc.id!,
-                onOpenEntry: _openEntry,
-                onOpenGap: _openGap,
-              ),
-            ),
-          ),
+          onOpenReview: () => _push((_) => ReviewScreen(store: _store)),
+          onOpenAccount: _openAccount,
           onOpenGap: (BalanceCheck chk) {
             final computed = _store.computedChecks
                 .where((c) =>
@@ -160,90 +261,126 @@ class _BengalLedgerAppState extends State<BengalLedgerApp> {
                 .firstOrNull;
             if (computed != null) _openGap(computed);
           },
+          onOpenNotConfirmed: _openNotConfirmed,
           onOpenEntry: _openEntry,
-          onSeeAllEntries: () => _navKey.currentState?.push(
-            MaterialPageRoute<void>(
-              builder: (_) => Scaffold(
-                appBar: AppBar(title: Text(s.t('tab_ledger'))),
-                body: LedgerScreen(
-                  store: _store,
-                  onOpenEntry: _openEntry,
-                  onOpenGap: _openGap,
-                ),
-              ),
-            ),
-          ),
-          onOpenComingUp: () => _navKey.currentState?.push(
-            MaterialPageRoute<void>(
-              builder: (_) => ComingUpScreen(
-                store: _store,
-                daysCovered: _daysCovered(),
-              ),
-            ),
-          ),
+          // "See ledger" and "See reports" go to their tabs.
+          onSeeAllEntries: () => _tab.value = 1,
+          onSeeReports: () => _tab.value = 3,
+          onOpenComingUp: _openComingUp,
         ),
         LedgerScreen(
           store: _store,
           onOpenEntry: _openEntry,
           onOpenGap: _openGap,
+          onOpenSearch: () => _push(
+            (_) => SearchScreen(store: _store, onOpenEntry: _openEntry),
+          ),
         ),
         PeopleScreen(
           store: _store,
-          onOpenPerson: (person) => _navKey.currentState?.push(
-            MaterialPageRoute<void>(
-              builder: (_) => PersonScreen(
-                store: _store,
-                person: person,
-                onOpenEntry: _openEntry,
-              ),
+          onOpenPerson: (person) => _push(
+            (_) => PersonScreen(
+              store: _store,
+              person: person,
+              onOpenEntry: _openEntry,
             ),
           ),
-          onOpenComingUp: () => _navKey.currentState?.push(
-            MaterialPageRoute<void>(
-              builder: (_) => ComingUpScreen(
-                store: _store,
-                daysCovered: _daysCovered(),
-              ),
-            ),
-          ),
+          onOpenComingUp: _openComingUp,
         ),
         ReportsScreen(
           store: _store,
-          onOpenStatement: () => _navKey.currentState?.push(
-            MaterialPageRoute<void>(
-              builder: (_) => StatementScreen(store: _store),
-            ),
-          ),
-          onOpenYear: () => _navKey.currentState?.push(
-            MaterialPageRoute<void>(
-              builder: (_) => YearScreen(store: _store),
-            ),
-          ),
-          onFilterLedger: ({String? kind, String? category}) =>
-              _navKey.currentState?.push(
-            MaterialPageRoute<void>(
-              builder: (_) => Scaffold(
-                appBar: AppBar(title: Text(category ?? kind ?? s.t('tab_ledger'))),
-                body: LedgerScreen(
-                  store: _store,
-                  onOpenEntry: _openEntry,
-                  onOpenGap: _openGap,
-                ),
-              ),
-            ),
-          ),
+          onOpenStatement: () => _push((_) => StatementScreen(store: _store)),
+          onOpenYear: () => _push((_) => YearScreen(store: _store)),
+          onFilterLedger: ({String? kind, String? category, String? monthKey}) =>
+              _openLedger(kind: kind, category: category, monthKey: monthKey),
         ),
       ],
     );
   }
 
-  void _openEntry(LedgerEntry e) {
-    if (e.id == null) return;
-    _navKey.currentState?.push(
-      MaterialPageRoute<void>(
-        builder: (_) => EntryDetailScreen(store: _store, entryId: e.id!),
+  void _push(WidgetBuilder builder) {
+    _navKey.currentState?.push(MaterialPageRoute<void>(builder: builder));
+  }
+
+  void _openAdd() => _push((_) => AddEntryScreen(store: _store));
+
+  void _openAccount(Account acc) {
+    if (acc.id == null) return;
+    _push(
+      (_) => AccountScreen(
+        store: _store,
+        accountId: acc.id!,
+        onOpenEntry: _openEntry,
+        onOpenGap: _openGap,
       ),
     );
+  }
+
+  /// Screen 26, from the account row on Home that reads "not confirmed".
+  /// A message the ledger can no longer lay out is answered in Review.
+  void _openNotConfirmed(LedgerMessage message) {
+    final view = _store.heldView(message);
+    if (view == null) {
+      _push((_) => ReviewScreen(store: _store));
+      return;
+    }
+    _push(
+      (_) => NotConfirmedScreen.forHeld(
+        store: _store,
+        view: view,
+        onNeverCame: () => _store.answerHeldMessage(message, came: false),
+        onIsInBalance: () => _store.answerHeldMessage(message, came: true),
+      ),
+    );
+  }
+
+  void _openComingUp() => _push(
+        (_) => ComingUpScreen(store: _store, daysCovered: _daysCovered()),
+      );
+
+  /// Screen 06 over the tabs, with the filter of the row that opened it.
+  void _openLedger({String? kind, String? category, String? monthKey}) {
+    _push(
+      (ctx) => Scaffold(
+        backgroundColor: LedgerPalette.of(ctx).canvas,
+        appBar: AppBar(),
+        body: LedgerScreen(
+          store: _store,
+          onOpenEntry: _openEntry,
+          onOpenGap: _openGap,
+          onOpenSearch: () => _push(
+            (_) => SearchScreen(store: _store, onOpenEntry: _openEntry),
+          ),
+          initialKind: kind,
+          initialCategory: category,
+          initialMonthKey: monthKey,
+        ),
+      ),
+    );
+  }
+
+  /// Screen 28: what this app can do.
+  void _openProof() {
+    final source = widget.proofSource ??
+        (_store.isDemo ? FakeProofSource.demo : const AndroidProofSource());
+    _push((_) => WhatAppCanDoScreen(store: _store, proofSource: source));
+  }
+
+  Future<void> _pasteMessage() async {
+    final ctx = _navKey.currentContext;
+    if (ctx == null || !ctx.mounted) return;
+    await showPasteMessage(ctx, _store);
+  }
+
+  Future<void> _bringStatement() async {
+    final ctx = _navKey.currentContext;
+    if (ctx == null || !ctx.mounted) return;
+    await bringInStatement(ctx, _store);
+  }
+
+  void _openEntry(LedgerEntry e) {
+    if (e.id == null) return;
+    _push((_) => EntryDetailScreen(store: _store, entryId: e.id!));
   }
 
   int? _daysCovered() {
@@ -272,10 +409,6 @@ class _BengalLedgerAppState extends State<BengalLedgerApp> {
   }
 
   void _openGap(ComputedCheck c) {
-    _navKey.currentState?.push(
-      MaterialPageRoute<void>(
-        builder: (_) => MissingMoneyScreen(store: _store, check: c),
-      ),
-    );
+    _push((_) => MissingMoneyScreen(store: _store, check: c));
   }
 }

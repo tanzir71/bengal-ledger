@@ -2,12 +2,121 @@ import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import '../app/format.dart';
 import '../app/ledger_store.dart';
+import '../app/review_item.dart';
+import '../app/strings.dart';
 import '../app/tokens.dart';
 import '../ledger/questions.dart';
 import '../widgets/parts.dart';
 
-/// Screen 30: Paid twice (a "Worth a look" Review question), plus its two
-/// undrawn siblings: Charge higher and Price changed (per 05-design.md).
+/// Opens the phone's share sheet with a text the user sends themself. The
+/// app sends nothing.
+Future<void> _shareText(String text) async {
+  try {
+    await SharePlus.instance.share(ShareParams(text: text));
+  } catch (_) {
+    // No share sheet on this device. The answer is kept all the same.
+  }
+}
+
+String _when(DateTime? at, String fallback, AppStrings s) {
+  if (at == null) return fallback;
+  final bn = s.isBangla;
+  return '${LedgerFormat.dayDate(at, bangla: bn)}, '
+      '${LedgerFormat.time12h(at, bangla: bn)}';
+}
+
+/// Builds the screen for one "worth a look" question from what the store
+/// knows about it. Returns null when the question no longer has its entry.
+Widget? questionScreenFor({
+  required LedgerStore store,
+  required QuestionView view,
+  required int index,
+  required int totalCount,
+  required VoidCallback onFine,
+  required VoidCallback onActed,
+  VoidCallback? onLater,
+}) {
+  final s = store.strings;
+  final bn = s.isBangla;
+  final provider = view.account?.name ?? view.entry.party ?? '';
+  DateTime at(int ms) => DateTime.fromMillisecondsSinceEpoch(ms);
+
+  final twice = view.paidTwice;
+  if (twice != null && view.other != null) {
+    final first = view.other!;
+    final second = view.entry;
+    return PaidTwiceQuestionScreen(
+      store: store,
+      providerName: provider,
+      party: twice.party,
+      amountMinor: twice.amountMinor,
+      minutesApart: twice.minutesApart,
+      firstTimeLabel: '',
+      firstTime: at(first.occurredAt),
+      firstReference: first.reference ?? '',
+      firstMessageBody: view.otherMessage?.body ?? '',
+      firstSender: view.otherMessage?.sender,
+      firstBalanceMinor: view.otherMessage?.statedBalanceMinor,
+      secondTimeLabel: '',
+      secondTime: at(second.occurredAt),
+      secondReference: second.reference ?? '',
+      secondMessageBody: view.entryMessage?.body ?? '',
+      secondSender: view.entryMessage?.sender,
+      secondBalanceMinor: view.entryMessage?.statedBalanceMinor,
+      index: index,
+      totalCount: totalCount,
+      onTwoPayments: onFine,
+      onByMistake: onActed,
+      onLater: onLater,
+      popWhenAnswered: false,
+    );
+  }
+
+  final charge = view.chargeHigher;
+  if (charge != null) {
+    return ChargeHigherQuestionScreen(
+      store: store,
+      providerName: provider,
+      finding: charge,
+      reference: view.entry.reference ?? '',
+      timeLabel: _when(at(view.entry.occurredAt), '', s),
+      isCashOut: view.entry.kind == 'move',
+      index: index,
+      totalCount: totalCount,
+      onFine: onFine,
+      onWriteProvider: onActed,
+      onLater: onLater,
+      popWhenAnswered: false,
+    );
+  }
+
+  final price = view.priceChanged;
+  if (price != null) {
+    final rows = view.history.length > 6
+        ? view.history.sublist(view.history.length - 6)
+        : view.history;
+    return PriceChangedQuestionScreen(
+      store: store,
+      finding: price,
+      history: [
+        for (final e in rows)
+          (
+            label: LedgerFormat.monthYear(at(e.occurredAt), bangla: bn),
+            amountMinor: e.amountMinor,
+          ),
+      ],
+      index: index,
+      totalCount: totalCount,
+      onFine: onFine,
+      onStopExpecting: onActed,
+      onLater: onLater,
+      popWhenAnswered: false,
+    );
+  }
+  return null;
+}
+
+/// Screen 30: Paid twice, a "worth a look" item in Review.
 class PaidTwiceQuestionScreen extends StatelessWidget {
   final LedgerStore store;
   final String providerName;
@@ -15,15 +124,23 @@ class PaidTwiceQuestionScreen extends StatelessWidget {
   final int amountMinor;
   final int minutesApart;
   final String firstTimeLabel;
+  final DateTime? firstTime;
   final String firstReference;
   final String firstMessageBody;
+  final String? firstSender;
+  final int? firstBalanceMinor;
   final String secondTimeLabel;
+  final DateTime? secondTime;
   final String secondReference;
   final String secondMessageBody;
+  final String? secondSender;
+  final int? secondBalanceMinor;
   final int index;
   final int totalCount;
   final VoidCallback? onTwoPayments;
   final VoidCallback? onByMistake;
+  final VoidCallback? onLater;
+  final bool popWhenAnswered;
 
   const PaidTwiceQuestionScreen({
     super.key,
@@ -33,15 +150,23 @@ class PaidTwiceQuestionScreen extends StatelessWidget {
     required this.amountMinor,
     required this.minutesApart,
     required this.firstTimeLabel,
+    this.firstTime,
     required this.firstReference,
     required this.firstMessageBody,
+    this.firstSender,
+    this.firstBalanceMinor,
     required this.secondTimeLabel,
+    this.secondTime,
     required this.secondReference,
     required this.secondMessageBody,
+    this.secondSender,
+    this.secondBalanceMinor,
     this.index = 1,
     this.totalCount = 1,
     this.onTwoPayments,
     this.onByMistake,
+    this.onLater,
+    this.popWhenAnswered = true,
   });
 
   @override
@@ -54,109 +179,115 @@ class PaidTwiceQuestionScreen extends StatelessWidget {
       pack: pack,
       banglaDigits: s.isBangla,
     );
-
-    final minsText = minutesApart == 1 ? 'one minute' : '$minutesApart minutes';
+    // As the messages write them, so that they can be picked out in bold.
+    String plain(int minor) => LedgerFormat.money(minor, pack: pack);
+    final firstWhen = _when(firstTime, firstTimeLabel, s);
+    final secondWhen = _when(secondTime, secondTimeLabel, s);
 
     return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          tooltip: 'Close',
-          icon: Icon(Icons.close, color: p.ink),
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-        title: Text(s.t('review'), style: LedgerTokens.title(p.ink)),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: LedgerTokens.space20),
-            child: Center(
-              child: Text(
-                '$index of $totalCount',
-                style: LedgerTokens.small(p.ink2),
-              ),
-            ),
-          ),
-        ],
+      appBar: LedgerCloseBar(
+        title: s.t('review'),
+        closeLabel: s.t('close'),
+        trailing: s.format('review_of', {
+          'index': LedgerFormat.digits('$index', bangla: s.isBangla),
+          'total': LedgerFormat.digits('$totalCount', bangla: s.isBangla),
+        }),
+        actionLabel: onLater == null ? null : s.t('later'),
+        onAction: onLater,
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(
-          LedgerTokens.space20,
+          LedgerTokens.sidePadding,
           LedgerTokens.space8,
+          LedgerTokens.sidePadding,
           LedgerTokens.space20,
-          LedgerTokens.space28,
         ),
         children: [
           Text(
-            'Did you pay $party twice?',
+            s.format('paid_twice_title', {'party': party}),
             style: LedgerTokens.title(p.ink),
           ),
           const SizedBox(height: LedgerTokens.space8),
           Text(
-            'Two payments of $amtStr, $minsText apart. Both left your $providerName.',
-            style: LedgerTokens.body(p.ink2),
-          ),
-          const SizedBox(height: LedgerTokens.space16),
-          _MessageBox(timeLabel: firstTimeLabel, body: firstMessageBody),
-          const SizedBox(height: LedgerTokens.space12),
-          _MessageBox(timeLabel: secondTimeLabel, body: secondMessageBody),
-          const SizedBox(height: LedgerTokens.space16),
-          Text(
-            'If it was a mistake, the app writes the message to $providerName and you send it. The app sends nothing itself.',
+            s.format('paid_twice_body', {
+              'amount': amtStr,
+              'gap': s.minutes(minutesApart),
+              'account': providerName,
+            }),
             style: LedgerTokens.small(p.ink2),
           ),
-          const SizedBox(height: LedgerTokens.space20),
-          Row(
-            children: [
-              Expanded(
-                child: LedgerButton(
-                  label: s.t('no_two_payments'),
-                  kind: LedgerButtonKind.quiet,
-                  expand: true,
-                  onPressed: () {
-                    onTwoPayments?.call();
-                    Navigator.of(context).maybePop(false);
-                  },
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: LedgerButton(
-                  label: s.t('yes_by_mistake'),
-                  expand: true,
-                  onPressed: () async {
-                    final msg = QuestionEngine.buildPaidTwiceProviderMessage(
-                      providerName: providerName,
-                      party: party,
-                      formattedAmount: amtStr,
-                      firstReference: firstReference,
-                      firstTime: firstTimeLabel,
-                      secondReference: secondReference,
-                      secondTime: secondTimeLabel,
-                    );
-                    onByMistake?.call();
-                    try {
-                      await SharePlus.instance.share(ShareParams(text: msg));
-                    } catch (_) {}
-                    if (context.mounted) Navigator.of(context).maybePop(true);
-                  },
-                ),
-              ),
+          const SizedBox(height: LedgerTokens.space12),
+          MessagePanel(
+            sender: firstSender ?? providerName,
+            timeText: firstWhen,
+            body: firstMessageBody,
+            highlightTerms: [
+              plain(amountMinor),
+              party,
+              if (firstBalanceMinor != null) plain(firstBalanceMinor!),
+              firstReference,
             ],
           ),
+          const SizedBox(height: LedgerTokens.space8),
+          MessagePanel(
+            sender: secondSender ?? providerName,
+            timeText: secondWhen,
+            body: secondMessageBody,
+            highlightTerms: [
+              plain(amountMinor),
+              party,
+              if (secondBalanceMinor != null) plain(secondBalanceMinor!),
+              secondReference,
+            ],
+          ),
+          const SizedBox(height: LedgerTokens.space12),
+          Text(
+            s.format('paid_twice_note', {'account': providerName}),
+            style: LedgerTokens.small(p.ink2),
+          ),
         ],
+      ),
+      bottomNavigationBar: BottomActions(
+        quietLabel: s.t('no_two_payments'),
+        onQuiet: () {
+          onTwoPayments?.call();
+          if (popWhenAnswered) Navigator.of(context).maybePop(false);
+        },
+        primaryLabel: s.t('yes_by_mistake'),
+        onPrimary: () async {
+          final text = s.format('provider_paid_twice_text', {
+            'provider': providerName,
+            'amount': amtStr,
+            'party': party,
+            'ref1': firstReference,
+            'time1': firstWhen,
+            'ref2': secondReference,
+            'time2': secondWhen,
+          });
+          final navigator = Navigator.of(context);
+          onByMistake?.call();
+          await _shareText(text);
+          if (popWhenAnswered) navigator.maybePop(true);
+        },
       ),
     );
   }
 }
 
-/// Undrawn sibling 1: Charge higher than usual (built from shared parts per 05-design.md).
+/// Not drawn: a charge above the usual one, laid out as screen 30.
 class ChargeHigherQuestionScreen extends StatelessWidget {
   final LedgerStore store;
   final String providerName;
   final ChargeHigherFinding finding;
   final String reference;
   final String timeLabel;
+  final bool isCashOut;
+  final int index;
+  final int totalCount;
   final VoidCallback? onFine;
   final VoidCallback? onWriteProvider;
+  final VoidCallback? onLater;
+  final bool popWhenAnswered;
 
   const ChargeHigherQuestionScreen({
     super.key,
@@ -165,8 +296,13 @@ class ChargeHigherQuestionScreen extends StatelessWidget {
     required this.finding,
     required this.reference,
     required this.timeLabel,
+    this.isCashOut = true,
+    this.index = 1,
+    this.totalCount = 1,
     this.onFine,
     this.onWriteProvider,
+    this.onLater,
+    this.popWhenAnswered = true,
   });
 
   @override
@@ -174,34 +310,52 @@ class ChargeHigherQuestionScreen extends StatelessWidget {
     final p = LedgerPalette.of(context);
     final s = store.strings;
     final pack = store.primaryPack;
-    String fmt(int m) => LedgerFormat.money(m, pack: pack, banglaDigits: s.isBangla);
+    String fmt(int m) =>
+        LedgerFormat.money(m, pack: pack, banglaDigits: s.isBangla);
 
     return Scaffold(
-      appBar: AppBar(title: Text(s.t('review'), style: LedgerTokens.title(p.ink))),
+      appBar: LedgerCloseBar(
+        title: s.t('review'),
+        closeLabel: s.t('close'),
+        trailing: s.format('review_of', {
+          'index': LedgerFormat.digits('$index', bangla: s.isBangla),
+          'total': LedgerFormat.digits('$totalCount', bangla: s.isBangla),
+        }),
+        actionLabel: onLater == null ? null : s.t('later'),
+        onAction: onLater,
+      ),
       body: ListView(
-        padding: const EdgeInsets.all(LedgerTokens.space20),
+        padding: const EdgeInsets.fromLTRB(
+          LedgerTokens.sidePadding,
+          LedgerTokens.space8,
+          LedgerTokens.sidePadding,
+          LedgerTokens.space20,
+        ),
         children: [
           Text(
-            'This cash out cost more than usual',
+            s.t(isCashOut ? 'charge_higher_title' : 'charge_higher_title_other'),
             style: LedgerTokens.title(p.ink),
           ),
-          const SizedBox(height: LedgerTokens.space16),
+          const SizedBox(height: LedgerTokens.space12),
           Container(
-            padding: const EdgeInsets.all(LedgerTokens.space16),
+            padding: const EdgeInsets.symmetric(
+              horizontal: LedgerTokens.space16,
+              vertical: LedgerTokens.space4,
+            ),
             decoration: BoxDecoration(
               color: p.surface,
-              border: Border.all(color: p.lineStrong),
+              border: Border.all(color: p.line),
               borderRadius: BorderRadius.circular(LedgerTokens.radiusPanel),
             ),
             child: Column(
               children: [
-                _KvRow('This charge', fmt(finding.thisFeeMinor)),
+                _KvRow(s.t('this_charge'), fmt(finding.thisFeeMinor)),
                 _KvRow(
-                  'Usual for ${fmt(finding.amountMinor)}',
+                  s.format('usual_for', {'amount': fmt(finding.amountMinor)}),
                   fmt(finding.usualFeeMinor),
                 ),
                 _KvRow(
-                  'More than usual',
+                  s.t('more_than_usual'),
                   fmt(finding.moreThanUsualMinor),
                   valueColor: p.alert,
                   last: true,
@@ -209,64 +363,61 @@ class ChargeHigherQuestionScreen extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: LedgerTokens.space20),
-          Row(
-            children: [
-              Expanded(
-                child: LedgerButton(
-                  label: s.t('it_is_fine'),
-                  kind: LedgerButtonKind.quiet,
-                  expand: true,
-                  onPressed: () {
-                    onFine?.call();
-                    Navigator.of(context).maybePop(false);
-                  },
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: LedgerButton(
-                  label: s.t('write_to_provider'),
-                  expand: true,
-                  onPressed: () async {
-                    final text = QuestionEngine.buildChargeHigherProviderMessage(
-                      providerName: providerName,
-                      formattedAmount: fmt(finding.amountMinor),
-                      formattedCharge: fmt(finding.thisFeeMinor),
-                      reference: reference,
-                      time: timeLabel,
-                    );
-                    onWriteProvider?.call();
-                    try {
-                      await SharePlus.instance.share(ShareParams(text: text));
-                    } catch (_) {}
-                    if (context.mounted) Navigator.of(context).maybePop(true);
-                  },
-                ),
-              ),
-            ],
+          const SizedBox(height: LedgerTokens.space12),
+          Text(
+            s.format('charge_higher_note', {'account': providerName}),
+            style: LedgerTokens.small(p.ink2),
           ),
         ],
+      ),
+      bottomNavigationBar: BottomActions(
+        quietLabel: s.t('it_is_fine'),
+        onQuiet: () {
+          onFine?.call();
+          if (popWhenAnswered) Navigator.of(context).maybePop(false);
+        },
+        primaryLabel: s.t('write_to_provider'),
+        onPrimary: () async {
+          final text = s.format('provider_charge_text', {
+            'provider': providerName,
+            'amount': fmt(finding.amountMinor),
+            'charge': fmt(finding.thisFeeMinor),
+            'ref': reference,
+            'time': timeLabel,
+          });
+          final navigator = Navigator.of(context);
+          onWriteProvider?.call();
+          await _shareText(text);
+          if (popWhenAnswered) navigator.maybePop(true);
+        },
       ),
     );
   }
 }
 
-/// Undrawn sibling 2: Repeating bill price changed (built from shared parts per 05-design.md).
+/// Not drawn: a repeating bill that changed its price, laid out as screen 30.
 class PriceChangedQuestionScreen extends StatelessWidget {
   final LedgerStore store;
   final PriceChangedFinding finding;
   final List<({String label, int amountMinor})> history;
+  final int index;
+  final int totalCount;
   final VoidCallback? onFine;
   final VoidCallback? onStopExpecting;
+  final VoidCallback? onLater;
+  final bool popWhenAnswered;
 
   const PriceChangedQuestionScreen({
     super.key,
     required this.store,
     required this.finding,
     required this.history,
+    this.index = 1,
+    this.totalCount = 1,
     this.onFine,
     this.onStopExpecting,
+    this.onLater,
+    this.popWhenAnswered = true,
   });
 
   @override
@@ -274,79 +425,72 @@ class PriceChangedQuestionScreen extends StatelessWidget {
     final p = LedgerPalette.of(context);
     final s = store.strings;
     final pack = store.primaryPack;
-    String fmt(int m) => LedgerFormat.money(m, pack: pack, banglaDigits: s.isBangla);
-    final maxAmt = history.fold<int>(1, (m, r) => r.amountMinor > m ? r.amountMinor : m);
+    String fmt(int m) =>
+        LedgerFormat.money(m, pack: pack, banglaDigits: s.isBangla);
+    final rows = history.length > 6
+        ? history.sublist(history.length - 6)
+        : history;
+    final maxAmt =
+        rows.fold<int>(1, (m, r) => r.amountMinor > m ? r.amountMinor : m);
 
     return Scaffold(
-      appBar: AppBar(title: Text(s.t('review'), style: LedgerTokens.title(p.ink))),
+      appBar: LedgerCloseBar(
+        title: s.t('review'),
+        closeLabel: s.t('close'),
+        trailing: s.format('review_of', {
+          'index': LedgerFormat.digits('$index', bangla: s.isBangla),
+          'total': LedgerFormat.digits('$totalCount', bangla: s.isBangla),
+        }),
+        actionLabel: onLater == null ? null : s.t('later'),
+        onAction: onLater,
+      ),
       body: ListView(
-        padding: const EdgeInsets.all(LedgerTokens.space20),
+        padding: const EdgeInsets.fromLTRB(
+          LedgerTokens.sidePadding,
+          LedgerTokens.space8,
+          LedgerTokens.sidePadding,
+          LedgerTokens.space20,
+        ),
         children: [
           Text(
-            '${finding.party} went from ${fmt(finding.wasMinor)} to ${fmt(finding.nowMinor)}',
+            s.format('price_changed_title', {
+              'party': finding.party,
+              'was': fmt(finding.wasMinor),
+              'now': fmt(finding.nowMinor),
+            }),
             style: LedgerTokens.title(p.ink),
           ),
-          const SizedBox(height: LedgerTokens.space16),
-          for (final h in history.take(6))
+          const SizedBox(height: LedgerTokens.space8),
+          Text(
+            s.format('price_changed_note', {
+              'count': LedgerFormat.digits(
+                '${finding.months}',
+                bangla: s.isBangla,
+              ),
+            }),
+            style: LedgerTokens.small(p.ink2),
+          ),
+          const SizedBox(height: LedgerTokens.space12),
+          for (final h in rows)
             SizeBarRow(
               label: h.label,
+              // A share of the widest bar, for drawing only.
               fraction: h.amountMinor / maxAmt,
               amountText: fmt(h.amountMinor),
             ),
-          const SizedBox(height: LedgerTokens.space20),
-          Row(
-            children: [
-              Expanded(
-                child: LedgerButton(
-                  label: s.t('it_is_fine'),
-                  kind: LedgerButtonKind.quiet,
-                  expand: true,
-                  onPressed: () {
-                    onFine?.call();
-                    Navigator.of(context).maybePop(false);
-                  },
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: LedgerButton(
-                  label: s.t('stop_expecting_it'),
-                  expand: true,
-                  onPressed: () {
-                    onStopExpecting?.call();
-                    Navigator.of(context).maybePop(true);
-                  },
-                ),
-              ),
-            ],
-          ),
         ],
       ),
-    );
-  }
-}
-
-class _MessageBox extends StatelessWidget {
-  final String timeLabel;
-  final String body;
-  const _MessageBox({required this.timeLabel, required this.body});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = LedgerPalette.of(context);
-    return Container(
-      padding: const EdgeInsets.all(LedgerTokens.space16),
-      decoration: BoxDecoration(
-        color: p.sunken,
-        borderRadius: BorderRadius.circular(LedgerTokens.radiusPanel),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(timeLabel, style: LedgerTokens.label(p.ink3)),
-          const SizedBox(height: 6),
-          Text(body, style: LedgerTokens.small(p.ink)),
-        ],
+      bottomNavigationBar: BottomActions(
+        quietLabel: s.t('it_is_fine'),
+        onQuiet: () {
+          onFine?.call();
+          if (popWhenAnswered) Navigator.of(context).maybePop(false);
+        },
+        primaryLabel: s.t('stop_expecting_it'),
+        onPrimary: () {
+          onStopExpecting?.call();
+          if (popWhenAnswered) Navigator.of(context).maybePop(true);
+        },
       ),
     );
   }
@@ -357,20 +501,28 @@ class _KvRow extends StatelessWidget {
   final String value;
   final Color? valueColor;
   final bool last;
+
   const _KvRow(this.label, this.value, {this.valueColor, this.last = false});
 
   @override
   Widget build(BuildContext context) {
     final p = LedgerPalette.of(context);
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      constraints: const BoxConstraints(minHeight: 40),
+      padding: const EdgeInsets.symmetric(vertical: 10),
       decoration: BoxDecoration(
         border: last ? null : Border(bottom: BorderSide(color: p.line)),
       ),
       child: Row(
         children: [
-          Expanded(child: Text(label, style: LedgerTokens.small(p.ink2))),
-          Text(value, style: LedgerTokens.strong(valueColor ?? p.ink)),
+          Expanded(child: Text(label, style: LedgerTokens.body(p.ink2))),
+          const SizedBox(width: 12),
+          Text(
+            value,
+            style: LedgerTokens.strong(valueColor ?? p.ink).copyWith(
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
         ],
       ),
     );

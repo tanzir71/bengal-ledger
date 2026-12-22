@@ -4,41 +4,49 @@ import '../../text_tidy.dart';
 class BangladeshPack extends CountryPack {
   static const _pBkash = ProviderSpec(
     name: 'bKash',
+    nameBn: 'বিকাশ',
     type: 'wallet',
     senders: ['bKash', '16247'],
   );
   static const _pNagad = ProviderSpec(
     name: 'Nagad',
+    nameBn: 'নগদ',
     type: 'wallet',
     senders: ['Nagad', '16167'],
   );
   static const _pDbbl = ProviderSpec(
     name: 'DBBL',
+    nameBn: 'ডিবিবিএল',
     type: 'bank',
     senders: ['DBBL', '16216', 'NexusPay'],
   );
   static const _pEbl = ProviderSpec(
     name: 'EBL',
+    nameBn: 'ইবিএল',
     type: 'bank',
     senders: ['EBL', '16230'],
   );
   static const _pCity = ProviderSpec(
     name: 'City Bank and AMEX',
+    nameBn: 'সিটি ব্যাংক ও অ্যামেক্স',
     type: 'bank',
     senders: ['CityBank', '16234', 'AMEX'],
   );
   static const _pAibl = ProviderSpec(
     name: 'Al-Arafah',
+    nameBn: 'আল-আরাফাহ',
     type: 'bank',
     senders: ['AIBL', '16268'],
   );
   static const _pMidland = ProviderSpec(
     name: 'Midland',
+    nameBn: 'মিডল্যান্ড',
     type: 'bank',
     senders: ['Midland', 'MDB'],
   );
   static const _pPathao = ProviderSpec(
     name: 'Pathao Pay',
+    nameBn: 'পাঠাও পে',
     type: 'wallet',
     senders: ['PathaoPay'],
   );
@@ -47,8 +55,17 @@ class BangladeshPack extends CountryPack {
   String get id => 'bd';
   @override
   String get country => 'Bangladesh';
+
+  @override
+  String get countryBn => 'বাংলাদেশ';
   @override
   String get currency => 'BDT';
+
+  @override
+  String get moneyName => 'taka';
+
+  @override
+  String get moneyNameBn => 'টাকা';
   @override
   List<String> get signs => const ['BDT', 'Tk', 'Tk.', '৳'];
   @override
@@ -96,6 +113,27 @@ class BangladeshPack extends CountryPack {
     if (lower.contains('daraz')) return 'Shopping';
     return null;
   }
+
+  /// The short list of common names, as people write them.
+  static const _commonNames = <String, String>{
+    'desco': 'DESCO',
+    'dpdc': 'DPDC',
+    'wasa': 'WASA',
+    'titas': 'Titas',
+    'link3': 'Link3',
+    'shwapno': 'Shwapno',
+    'meena bazar': 'Meena Bazar',
+    'unimart': 'Unimart',
+    'chaldal': 'Chaldal',
+    'pathao': 'Pathao',
+    'uber': 'Uber',
+    'foodpanda': 'Foodpanda',
+    'daraz': 'Daraz',
+  };
+
+  @override
+  String partyName(String party) =>
+      _commonNames[party.trim().toLowerCase()] ?? party;
 
   @override
   Reading? parseForProvider(

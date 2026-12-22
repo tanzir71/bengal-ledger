@@ -11,7 +11,16 @@ class IndiaPack extends CountryPack {
   String get country => 'India';
 
   @override
+  String get countryBn => 'ভারত';
+
+  @override
   String get currency => 'INR';
+
+  @override
+  String get moneyName => 'rupees';
+
+  @override
+  String get moneyNameBn => 'রুপি';
 
   @override
   List<String> get signs => const ['INR', 'Rs', 'Rs.', '₹'];

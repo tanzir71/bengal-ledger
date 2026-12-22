@@ -31,14 +31,14 @@
       <div class="wrap hero-grid">
         <div>
           <h1>Your payment SMS, reconciled into one ledger.</h1>
-          <p class="lead">A ledger built from the payment SMS already on your phone. It reads bank and mobile wallet alerts, checks every printed balance, and never asks for internet access.</p>
+          <p class="lead">A ledger for anyone whose payments are confirmed by SMS, built from the messages already on your phone. It is tested in Bangladesh, reads and asks first in India, Kenya, Nigeria and South Africa, and is learning Pakistan and the Philippines. Nothing leaves your phone.</p>
           <div class="hero-actions"><div class="release-note">The first public build is not out yet.</div><a class="btn btn-quiet" href="https://github.com/tanzir71/bengal-ledger">Public on GitHub</a></div>
           <ul class="facts">
             <li><span>Internet permission</span><strong>None</strong></li>
             <li><span>Android version</span><strong>Android 7 or newer</strong></li>
             <li><span>Languages</span><strong>English and Bangla</strong></li>
             <li><span>Export</span><strong>PDF or spreadsheet (CSV)</strong></li>
-            <li><span>Version</span><strong>2.0.0</strong></li>
+            <li><span>Version</span><strong>2.1.0</strong></li>
           </ul>
         </div>
         <div class="hero-phones">
@@ -164,6 +164,10 @@
           <div class="ruled-item"><h3>App lock and privacy</h3><p class="muted">Biometric or device PIN lock plus FLAG_SECURE when locked or hiding amounts.</p></div>
           <div class="ruled-item"><h3>Full Bangla and dark mode</h3><p class="muted">Every label, digit, date, and number grouping switches cleanly with bundled fonts.</p></div>
           
+            <div class="ruled-item"><h3>Other ways in</h3><p class="muted">Share a message from your SMS app, paste one directly, or bring in a CSV statement without granting SMS access.</p></div>
+            <div class="ruled-item"><h3>Teach a new message</h3><p class="muted">Tap the amount, balance, party and reference in any unknown bank alert once so the app reads future alerts like it.</p></div>
+            <div class="ruled-item"><h3>What this app can do</h3><p class="muted">A screen in Settings reads Android's own permission list and build signature live every time you open it.</p></div>
+            
         </div>
       </div>
     </section>
@@ -182,7 +186,7 @@
             <p class="muted">Open Android Settings &rarr; Apps &rarr; Bengal Ledger &rarr; Permissions (wording differs by phone maker). You will see SMS and no network permission.</p>
             <ul class="muted" style="padding-left:18px; margin-top:8px;">
               <li>Android cloud backup and device transfer are disabled in the manifest.</li>
-              
+              <li><strong>See permissions inside the app:</strong> open Settings &rarr; "What this app can do" to see Android's live permission list and signing fingerprint.</li>
             </ul>
           </div>
         </div>
@@ -192,10 +196,22 @@
     <section>
       <div class="wrap">
         <h2>Messages it reads</h2>
-        <p class="muted">Built-in layouts tested against sample messages, plus a general fallback reader.</p>
+        <p class="muted">Built-in layouts for the senders below, plus a general reader for a message it has not seen before.</p>
         
+            <p class="muted"><strong>Bangladesh (tested):</strong></p>
             <div class="senders-list">
-              <span class="sender-pill">bKash</span><span class="sender-pill">Nagad</span><span class="sender-pill">Pathao Pay</span><span class="sender-pill">DBBL</span><span class="sender-pill">BRAC Bank</span><span class="sender-pill">City Bank</span><span class="sender-pill">Islami Bank</span><span class="sender-pill">EBL</span>
+              <span class="sender-pill">bKash</span><span class="sender-pill">Nagad</span><span class="sender-pill">Pathao Pay</span><span class="sender-pill">DBBL</span><span class="sender-pill">EBL</span><span class="sender-pill">City Bank and AMEX</span><span class="sender-pill">Al-Arafah</span><span class="sender-pill">Midland</span>
+            </div>
+            <p class="muted" style="margin-top:20px;"><strong>Reads, and asks first (proving):</strong></p>
+            <div class="senders-list">
+              <span class="sender-pill">India: HDFC Bank, State Bank of India, Axis Bank</span>
+              <span class="sender-pill">Kenya: M-PESA, Airtel Money, KCB, Equity Bank, Co-operative Bank</span>
+              <span class="sender-pill">Nigeria: GTBank, Zenith Bank, Moniepoint, OPay</span>
+              <span class="sender-pill">South Africa: FNB, Absa, Capitec</span>
+            </div>
+            <p class="muted" style="margin-top:20px;"><strong>Learning:</strong></p>
+            <div class="senders-list">
+              <span class="sender-pill">Pakistan (PKR)</span><span class="sender-pill">Philippines (PHP)</span>
             </div>
             
       </div>

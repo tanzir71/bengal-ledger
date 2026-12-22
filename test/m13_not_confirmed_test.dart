@@ -204,6 +204,9 @@ void main() {
 
       final store = await _freshDemoStore();
       final countBefore = store.entries.length;
+      final gapsBefore = store.computedChecks
+          .where((c) => c.state == CheckState.open)
+          .length;
       final sync = InboxSyncService(
         repos: store.repos!,
         inboxSource: FakeInboxSource(const []),
@@ -223,6 +226,13 @@ void main() {
       expect(store.entries.length - countBefore, exp['entries']);
       final bkash = store.accounts.firstWhere((a) => a.name == 'bKash');
       expect(store.accountBalanceMinor(bkash), exp['balanceMinor']);
+      // The second telling changes nothing, so it opens no gap either.
+      expect(
+        store.computedChecks
+            .where((c) => c.state == CheckState.open)
+            .length,
+        gapsBefore,
+      );
 
       await store.disposeStore();
     });
@@ -261,6 +271,7 @@ void main() {
           printsMinor: 564000,
           sender: firstCase['sender'] as String,
           messageBody: firstCase['body'] as String,
+          messageTime: DateTime.parse(firstCase['at'] as String).toLocal(),
           reasons: const [
             NotConfirmedReason.senderIsPhoneNumber,
             NotConfirmedReason.balanceDoesNotFollow,
@@ -273,6 +284,25 @@ void main() {
       expect(find.text('Came from: A phone number, not Nagad'), findsOneWidget);
       expect(find.text('It never came'), findsOneWidget);
       expect(find.text('It is in my balance'), findsOneWidget);
+      // The sum of screen 26 in handover/05-design.md, line by line.
+      expect(
+        find.text('This message says money came in, but its balance does '
+            'not follow from your last Nagad balance. It is not counted.'),
+        findsOneWidget,
+      );
+      expect(find.text('Nagad balance, 16 Dec'), findsOneWidget);
+      expect(find.text('4,790.00'), findsOneWidget);
+      expect(find.text('This message adds'), findsOneWidget);
+      expect(find.text('+5,000.00'), findsOneWidget);
+      expect(find.text('So it should print'), findsOneWidget);
+      expect(find.text('9,790.00'), findsOneWidget);
+      expect(find.text('It prints'), findsOneWidget);
+      expect(find.text('5,640.00'), findsOneWidget);
+      expect(
+        find.text('Open Nagad and look at your balance before you send '
+            'anything back or hand over goods.'),
+        findsOneWidget,
+      );
 
       await expectLater(
         find.byType(MaterialApp),

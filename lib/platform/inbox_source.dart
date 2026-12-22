@@ -53,6 +53,13 @@ class FakeInboxSource implements InboxSource {
       : _sortedNewestFirst = [...messages]
           ..sort((a, b) => b.receivedAtMs.compareTo(a.receivedAtMs));
 
+  /// A message that arrives later.
+  void add(InboxSms message) {
+    _sortedNewestFirst
+      ..add(message)
+      ..sort((a, b) => b.receivedAtMs.compareTo(a.receivedAtMs));
+  }
+
   @override
   Future<List<InboxSms>> fetchPage({required int start, required int count}) async {
     if (start >= _sortedNewestFirst.length) return const [];

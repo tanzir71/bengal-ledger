@@ -159,11 +159,15 @@ class MessageReader {
         sender: sender,
         layout: reading.layoutId,
         party: reading.party,
+        direction: reading.direction,
       );
       if (best != null) {
         reading = reading.copyWith(
           result: ParseResult.money,
           kind: best.kind ?? reading.kind,
+          // A message that names nobody takes the name the user gave.
+          party: reading.party ?? best.party,
+          personId: best.personId,
           categoryHint: best.category ?? reading.categoryHint,
           clearAsk: true,
         );
@@ -192,12 +196,21 @@ class MessageReader {
     return null;
   }
 
+  static const Set<String> _outKinds = {'spend', 'lent', 'saving', 'repaid'};
+  static const Set<String> _inKinds = {
+    'income',
+    'paid_back',
+    'borrowed',
+    'refund',
+  };
+
   ParsingRule? _matchBestRule({
     required List<ParsingRule> rules,
     required String? provider,
     required String sender,
     required String? layout,
     required String? party,
+    FlowDirection? direction,
   }) {
     ParsingRule? best;
     int bestScore = 0;
@@ -208,6 +221,14 @@ class MessageReader {
 
     for (final r in rules) {
       int score = 0;
+      // An answer about money that went out says nothing about money that
+      // came in from the same sender.
+      if (direction == FlowDirection.inflow && _outKinds.contains(r.kind)) {
+        continue;
+      }
+      if (direction == FlowDirection.outflow && _inKinds.contains(r.kind)) {
+        continue;
+      }
       if (r.provider != null) {
         if (provLower == null || r.provider!.toLowerCase() != provLower) continue;
         score += 1;
@@ -220,8 +241,10 @@ class MessageReader {
         if (layout == null || r.layout != layout) continue;
         score += 4;
       }
-      if (r.party != null) {
-        if (partyLower == null || r.party!.toLowerCase() != partyLower) continue;
+      if (r.party != null && partyLower != null) {
+        // The message names somebody: the rule is for that name only. When
+        // it names nobody, the rule's party is the user's own answer.
+        if (r.party!.toLowerCase() != partyLower) continue;
         score += 8;
       }
       if (score > bestScore) {

@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import '../app/format.dart';
 import '../app/ledger_store.dart';
+import '../app/review_item.dart';
 import '../app/tokens.dart';
 import '../ledger/not_confirmed.dart';
 import '../widgets/parts.dart';
 
-/// Screen 26: Not confirmed — explains why an incoming message is held with the
-/// exact balance sum and optional phone-number sender warning. Never uses
-/// forbidden words ("fake", "scam", "fraud").
+/// Screen 26: Not confirmed. Shows why money that a message says came in is
+/// held, with the sum, and asks the user which it was.
 class NotConfirmedScreen extends StatelessWidget {
   final LedgerStore store;
   final String accountName;
@@ -15,13 +15,22 @@ class NotConfirmedScreen extends StatelessWidget {
   final int amountMinor;
   final int lastBalanceMinor;
   final DateTime lastBalanceDate;
-  final int shouldPrintMinor;
-  final int printsMinor;
+
+  /// Null when the message prints no balance.
+  final int? shouldPrintMinor;
+  final int? printsMinor;
   final String sender;
   final String messageBody;
+  final DateTime? messageTime;
   final List<String> reasons;
   final VoidCallback? onNeverCame;
   final VoidCallback? onIsInBalance;
+
+  /// Shown as a quiet action in the top bar when more items wait in Review.
+  final VoidCallback? onLater;
+
+  /// Review keeps the screen open and moves to its next item by itself.
+  final bool popWhenAnswered;
 
   const NotConfirmedScreen({
     super.key,
@@ -35,10 +44,47 @@ class NotConfirmedScreen extends StatelessWidget {
     required this.printsMinor,
     required this.sender,
     required this.messageBody,
+    this.messageTime,
     required this.reasons,
     this.onNeverCame,
     this.onIsInBalance,
+    this.onLater,
+    this.popWhenAnswered = true,
   });
+
+  factory NotConfirmedScreen.forHeld({
+    Key? key,
+    required LedgerStore store,
+    required HeldMessageView view,
+    VoidCallback? onNeverCame,
+    VoidCallback? onIsInBalance,
+    VoidCallback? onLater,
+    bool popWhenAnswered = true,
+  }) {
+    return NotConfirmedScreen(
+      key: key,
+      store: store,
+      accountName: view.account.name,
+      party: view.party,
+      amountMinor: view.amountMinor,
+      lastBalanceMinor: view.balanceBeforeMinor,
+      lastBalanceDate: view.balanceBeforeDate,
+      shouldPrintMinor: view.shouldPrintMinor,
+      printsMinor: view.printsMinor,
+      sender: view.message.sender,
+      messageBody: view.message.body,
+      messageTime:
+          DateTime.fromMillisecondsSinceEpoch(view.message.receivedAt),
+      reasons: [
+        if (view.senderIsPhoneNumber) NotConfirmedReason.senderIsPhoneNumber,
+        if (view.balanceDoesNotFollow) NotConfirmedReason.balanceDoesNotFollow,
+      ],
+      onNeverCame: onNeverCame,
+      onIsInBalance: onIsInBalance,
+      onLater: onLater,
+      popWhenAnswered: popWhenAnswered,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -56,128 +102,128 @@ class NotConfirmedScreen extends StatelessWidget {
 
     final isPhoneSender =
         reasons.contains(NotConfirmedReason.senderIsPhoneNumber);
+    final balanceOff =
+        reasons.contains(NotConfirmedReason.balanceDoesNotFollow);
     final dateStr = LedgerFormat.shortDate(lastBalanceDate, bangla: bn);
+    final timeText = messageTime == null
+        ? ''
+        : '${LedgerFormat.dayDate(messageTime!, bangla: bn)}, '
+            '${LedgerFormat.time12h(messageTime!, bangla: bn)}';
+    // The plain figures, as the message itself writes them.
+    final highlights = <String>[
+      LedgerFormat.money(amountMinor, pack: pack),
+      if (printsMinor != null) LedgerFormat.money(printsMinor!, pack: pack),
+    ];
 
     return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          tooltip: 'Close',
-          icon: Icon(Icons.close, color: p.ink),
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-        title: Text(accountName, style: LedgerTokens.title(p.ink)),
+      appBar: LedgerCloseBar(
+        title: accountName,
+        closeLabel: s.t('close'),
+        actionLabel: onLater == null ? null : s.t('later'),
+        onAction: onLater,
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(
-          LedgerTokens.space20,
+          LedgerTokens.sidePadding,
           LedgerTokens.space8,
+          LedgerTokens.sidePadding,
           LedgerTokens.space20,
-          LedgerTokens.space28,
         ),
         children: [
           Text(
-            '${fmt(amountMinor)} from $party is not confirmed',
+            s.format('not_confirmed_title', {
+              'amount': fmt(amountMinor),
+              'party': party,
+            }),
             style: LedgerTokens.title(p.ink),
           ),
           const SizedBox(height: LedgerTokens.space8),
           Text(
-            s.format('not_confirmed_body', {'account': accountName}),
-            style: LedgerTokens.body(p.ink2),
+            s.format(
+              balanceOff || !isPhoneSender
+                  ? 'not_confirmed_body'
+                  : 'not_confirmed_body_phone',
+              {'account': accountName},
+            ),
+            style: LedgerTokens.small(p.ink2),
           ),
           const SizedBox(height: LedgerTokens.space16),
-          // Balance sum panel
           Container(
-            padding: const EdgeInsets.all(LedgerTokens.space16),
+            padding: const EdgeInsets.symmetric(
+              horizontal: LedgerTokens.space16,
+              vertical: LedgerTokens.space4,
+            ),
             decoration: BoxDecoration(
               color: p.surface,
-              border: Border.all(color: p.lineStrong),
+              border: Border.all(color: p.line),
               borderRadius: BorderRadius.circular(LedgerTokens.radiusPanel),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _SumRow(
-                  label: '$accountName balance, $dateStr',
+                  label: s.format('account_balance_on', {
+                    'account': accountName,
+                    'date': dateStr,
+                  }),
                   value: fmt(lastBalanceMinor),
                   valueColor: p.ink,
                 ),
                 _SumRow(
-                  label: 'This message adds',
+                  label: s.t('this_message_adds'),
                   value: fmt(amountMinor, plus: true),
                   valueColor: p.inColor,
+                  last: printsMinor == null && !isPhoneSender,
                 ),
-                _SumRow(
-                  label: 'So it should print',
-                  value: fmt(shouldPrintMinor),
-                  valueColor: p.ink,
-                ),
-                _SumRow(
-                  label: 'It prints',
-                  value: fmt(printsMinor),
-                  valueColor: p.alert,
-                  last: !isPhoneSender,
-                ),
+                if (shouldPrintMinor != null && printsMinor != null) ...[
+                  _SumRow(
+                    label: s.t('so_it_should_print'),
+                    value: fmt(shouldPrintMinor!),
+                    valueColor: p.ink,
+                  ),
+                  _SumRow(
+                    label: s.t('it_prints'),
+                    value: fmt(printsMinor!),
+                    valueColor: balanceOff ? p.alert : p.ink,
+                    last: !isPhoneSender,
+                  ),
+                ],
                 if (isPhoneSender)
                   Padding(
-                    padding: const EdgeInsets.only(top: 10),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
                     child: Text(
                       s.format('not_confirmed_phone', {'account': accountName}),
-                      style: LedgerTokens.smallStrong(p.alert),
+                      style: LedgerTokens.strong(p.alert),
                     ),
                   ),
               ],
             ),
           ),
-          const SizedBox(height: LedgerTokens.space16),
-          // Original message panel
-          Container(
-            padding: const EdgeInsets.all(LedgerTokens.space16),
-            decoration: BoxDecoration(
-              color: p.sunken,
-              borderRadius: BorderRadius.circular(LedgerTokens.radiusPanel),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(sender, style: LedgerTokens.label(p.ink3)),
-                const SizedBox(height: 6),
-                Text(messageBody, style: LedgerTokens.small(p.ink)),
-              ],
-            ),
+          const SizedBox(height: LedgerTokens.space12),
+          MessagePanel(
+            sender: sender,
+            timeText: timeText,
+            body: messageBody,
+            highlightTerms: highlights,
           ),
-          const SizedBox(height: LedgerTokens.space16),
+          const SizedBox(height: LedgerTokens.space12),
           Text(
-            'Open $accountName and look at your balance before you send anything back or hand over goods.',
-            style: LedgerTokens.body(p.ink2),
-          ),
-          const SizedBox(height: LedgerTokens.space20),
-          Row(
-            children: [
-              Expanded(
-                child: LedgerButton(
-                  label: s.t('it_never_came'),
-                  kind: LedgerButtonKind.quiet,
-                  expand: true,
-                  onPressed: () {
-                    onNeverCame?.call();
-                    Navigator.of(context).maybePop(false);
-                  },
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: LedgerButton(
-                  label: s.t('it_is_in_balance'),
-                  expand: true,
-                  onPressed: () {
-                    onIsInBalance?.call();
-                    Navigator.of(context).maybePop(true);
-                  },
-                ),
-              ),
-            ],
+            s.format('not_confirmed_advice', {'account': accountName}),
+            style: LedgerTokens.small(p.ink2),
           ),
         ],
+      ),
+      bottomNavigationBar: BottomActions(
+        quietLabel: s.t('it_never_came'),
+        onQuiet: () {
+          onNeverCame?.call();
+          if (popWhenAnswered) Navigator.of(context).maybePop(false);
+        },
+        primaryLabel: s.t('it_is_in_balance'),
+        onPrimary: () {
+          onIsInBalance?.call();
+          if (popWhenAnswered) Navigator.of(context).maybePop(true);
+        },
       ),
     );
   }
@@ -200,14 +246,21 @@ class _SumRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = LedgerPalette.of(context);
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      constraints: const BoxConstraints(minHeight: 40),
+      padding: const EdgeInsets.symmetric(vertical: 10),
       decoration: BoxDecoration(
         border: last ? null : Border(bottom: BorderSide(color: p.line)),
       ),
       child: Row(
         children: [
-          Expanded(child: Text(label, style: LedgerTokens.small(p.ink2))),
-          Text(value, style: LedgerTokens.strong(valueColor)),
+          Expanded(child: Text(label, style: LedgerTokens.body(p.ink2))),
+          const SizedBox(width: 12),
+          Text(
+            value,
+            style: LedgerTokens.strong(valueColor).copyWith(
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
         ],
       ),
     );

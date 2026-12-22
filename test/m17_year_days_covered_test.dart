@@ -21,6 +21,28 @@ Future<({LedgerStore store, Map<String, dynamic> demo})> _loadDemo() async {
   return (store: store, demo: demo);
 }
 
+/// Minor units as the screen writes them for Bangladesh: "1,03,200.00".
+String _grouped(int minor) {
+  final whole = (minor.abs() ~/ 100).toString();
+  final frac = (minor.abs() % 100).toString().padLeft(2, '0');
+  final buf = StringBuffer();
+  if (whole.length <= 3) {
+    buf.write(whole);
+  } else {
+    final head = whole.substring(0, whole.length - 3);
+    final tail = whole.substring(whole.length - 3);
+    final parts = <String>[];
+    var rest = head;
+    while (rest.length > 2) {
+      parts.insert(0, rest.substring(rest.length - 2));
+      rest = rest.substring(0, rest.length - 2);
+    }
+    if (rest.isNotEmpty) parts.insert(0, rest);
+    buf.write('${parts.join(',')},$tail');
+  }
+  return '$buf.$frac';
+}
+
 List<AccountInfo> _accs(LedgerStore store) => store.accounts
     .where((a) => a.id != null)
     .map((a) => AccountInfo(
@@ -242,6 +264,51 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Jul 2026 to Jun 2027'), findsOneWidget);
+
+      // The words of handover/screens/29-year.png, with the figures the
+      // fixture expects for the year.
+      final year = (loaded.demo['expect'] as Map<String, dynamic>)['year']
+          as Map<String, dynamic>;
+      String plain(String key) => _grouped(year[key] as int);
+      final sources = year['inBySourceMinor'] as Map<String, dynamic>;
+      for (final words in [
+        'Year',
+        'Jul 2025 to Jun 2026',
+        'Came in, 1 Jul to 22 Dec',
+        'This year so far',
+        'Balance on 1 Jul 2026',
+        plain('openingMinor'),
+        'Came in',
+        plain('inMinor'),
+        'Salary',
+        _grouped(sources['Salary'] as int),
+        'Studio North',
+        _grouped(sources['Studio North'] as int),
+        'Paid back to you',
+        plain('paidBackMinor'),
+        'Spent',
+        '\u2212${plain('spentMinor')}',
+        'of it, charges',
+        plain('chargesMinor'),
+        'Saved',
+        '\u2212${plain('savedMinor')}',
+        'Lent',
+        '\u2212${plain('lentMinor')}',
+        'Not explained',
+        '\u2212${_grouped(-(year['notExplainedMinor'] as int))}',
+        'Balance on 22 Dec 2026',
+        plain('closingMinor'),
+        'Spreadsheet',
+        'PDF',
+      ]) {
+        expect(find.text(words), findsOneWidget, reason: words);
+      }
+      expect(
+        find.text('৳\u200A${plain('inMinor')}', findRichText: true),
+        findsOneWidget,
+      );
+      expect(plain('inMinor'), '4,12,000.00');
+      expect(plain('closingMinor'), '83,761.80');
 
       await expectLater(
         find.byType(MaterialApp),

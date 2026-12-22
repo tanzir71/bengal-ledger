@@ -72,7 +72,12 @@ class SearchEngine {
   };
 
   static SearchFilter parseQuery(String raw) {
+    // An amount typed in Bangla digits reads the same as one in Latin digits.
     final tokens = raw
+        .replaceAllMapped(
+          RegExp('[\u09E6-\u09EF]'),
+          (m) => String.fromCharCode(m.group(0)!.codeUnitAt(0) - 0x09E6 + 0x30),
+        )
         .trim()
         .toLowerCase()
         .split(RegExp(r'\s+'))
@@ -193,7 +198,7 @@ class SearchEngine {
       byMonth[k] = (byMonth[k] ?? 0) + e.amountMinor;
     }
 
-    final avg = matches.isEmpty ? 0 : (total / matches.length).round();
+    final avg = matches.isEmpty ? 0 : divideRounded(total, matches.length);
 
     return SearchResult(
       filter: filter,

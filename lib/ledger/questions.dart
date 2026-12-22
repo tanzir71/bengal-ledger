@@ -69,6 +69,11 @@ class PriceChangedFinding {
 /// Pure-Dart "Worth a look" question detector and provider message builder.
 /// Imports neither Flutter nor sqflite.
 class QuestionEngine {
+  /// Whether [other] names the party whose normalised name is [norm]. Most
+  /// names are written the same way every time, and those need no work.
+  static bool _sameParty(String? other, String? party, String norm) =>
+      other == party || _normParty(other) == norm;
+
   static String _normParty(String? s) =>
       (s ?? '').trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
 
@@ -86,35 +91,38 @@ class QuestionEngine {
       return null;
     }
 
-    final matching = earlierEntries.where((e) {
-      if (e.id == entry.id) return false;
-      if (e.accountId != entry.accountId) return false;
-      if (e.kind != entry.kind) return false;
-      if (entry.kind == 'move' && e.toAccountId != entry.toAccountId) return false;
-      if (e.feeMinor <= 0 || e.amountMinor <= 0) return false;
-      if (e.occurredAtMs > entry.occurredAtMs) return false;
-      return true;
-    }).toList();
-
-    if (matching.length < 2) return null;
-    if (matching.any((e) => e.feeMinor == entry.feeMinor)) return null;
-
-    final hasLargerOrEqualCheaper = matching.any(
-      (e) => e.amountMinor >= entry.amountMinor && e.feeMinor < entry.feeMinor,
-    );
-    if (!hasLargerOrEqualCheaper) return null;
-
+    // One pass and nothing set aside: on a first read of a long inbox this
+    // runs for every entry, over everything that account has been charged.
+    final isMove = entry.kind == 'move';
+    var matching = 0;
+    var sameFee = false;
+    var hasLargerOrEqualCheaper = false;
     int sumAmounts = 0;
     int sumFees = 0;
-    for (final e in matching) {
+    for (final e in earlierEntries) {
+      if (e.id == entry.id) continue;
+      if (e.accountId != entry.accountId) continue;
+      if (e.feeMinor <= 0 || e.amountMinor <= 0) continue;
+      if (e.occurredAtMs > entry.occurredAtMs) continue;
+      if (e.kind != entry.kind) continue;
+      if (isMove && e.toAccountId != entry.toAccountId) continue;
+      matching++;
+      if (e.feeMinor == entry.feeMinor) sameFee = true;
+      if (e.amountMinor >= entry.amountMinor && e.feeMinor < entry.feeMinor) {
+        hasLargerOrEqualCheaper = true;
+      }
       sumAmounts += e.amountMinor;
       sumFees += e.feeMinor;
     }
+
+    if (matching < 2) return null;
+    if (sameFee) return null;
+    if (!hasLargerOrEqualCheaper) return null;
     if (sumAmounts <= 0) return null;
 
-    final usualFee = ((entry.amountMinor * sumFees) / sumAmounts).round();
-    final usualRate = ((sumFees * 10000) / sumAmounts).round();
-    final thisRate = ((entry.feeMinor * 10000) / entry.amountMinor).round();
+    final usualFee = divideRounded(entry.amountMinor * sumFees, sumAmounts);
+    final usualRate = divideRounded(sumFees * 10000, sumAmounts);
+    final thisRate = divideRounded(entry.feeMinor * 10000, entry.amountMinor);
 
     // At least a quarter above usual: thisFee >= 1.25 * usualFee
     if (entry.feeMinor * 4 < usualFee * 5) return null;
@@ -147,9 +155,11 @@ class QuestionEngine {
       if (other.kind != 'spend') continue;
       if (other.accountId != entry.accountId) continue;
       if (other.amountMinor != entry.amountMinor) continue;
-      if (_normParty(other.party) != normP) continue;
+      // The time is looked at before the name: it is the cheaper of the two
+      // and rules out nearly every other entry.
       final diffMs = (entry.occurredAtMs - other.occurredAtMs).abs();
       if (diffMs > tenMinMs) continue;
+      if (!_sameParty(other.party, entry.party, normP)) continue;
       final otherRef = other.reference?.trim() ?? '';
       if (ref.isEmpty || otherRef.isEmpty || ref == otherRef) continue;
 
@@ -158,7 +168,7 @@ class QuestionEngine {
         otherEntryId: other.id,
         party: entry.party!.trim(),
         amountMinor: entry.amountMinor,
-        minutesApart: (diffMs / 60000).round(),
+        minutesApart: divideRounded(diffMs, 60000),
       );
     }
     return null;
@@ -174,30 +184,54 @@ class QuestionEngine {
     final normP = _normParty(entry.party);
     if (normP.isEmpty) return null;
 
-    final matching = earlierEntries
-        .where((e) =>
-            e.id != entry.id &&
-            e.kind == 'spend' &&
-            e.occurredAtMs < entry.occurredAtMs &&
-            _normParty(e.party) == normP)
-        .toList()
-      ..sort((a, b) => a.occurredAtMs.compareTo(b.occurredAtMs));
+    bool matches(EntryRecord e) =>
+        e.id != entry.id &&
+        e.occurredAtMs < entry.occurredAtMs &&
+        e.kind == 'spend' &&
+        _sameParty(e.party, entry.party, normP);
 
-    if (matching.length < 3) return null;
-    final lastThree = matching.sublist(matching.length - 3);
-    final wasMinor = lastThree.first.amountMinor;
-    if (!lastThree.every((e) => e.amountMinor == wasMinor)) return null;
-    if (entry.amountMinor == wasMinor) return null;
-
-    // Count how many consecutive recent entries had `wasMinor`
-    int streak = 0;
-    for (int i = matching.length - 1; i >= 0; i--) {
-      if (matching[i].amountMinor == wasMinor) {
-        streak++;
-      } else {
+    // What is needed is how many earlier payments there are and how the
+    // latest of them run: the amount of the last one, and how many in a row
+    // had it. Entries are nearly always handed over oldest first, and then
+    // one pass answers that with nothing set aside or sorted.
+    var count = 0;
+    var inOrder = true;
+    var lastMs = 0;
+    var wasMinor = 0;
+    var streak = 0;
+    for (final e in earlierEntries) {
+      if (!matches(e)) continue;
+      if (count > 0 && e.occurredAtMs < lastMs) {
+        inOrder = false;
         break;
       }
+      lastMs = e.occurredAtMs;
+      count++;
+      if (streak > 0 && e.amountMinor == wasMinor) {
+        streak++;
+      } else {
+        wasMinor = e.amountMinor;
+        streak = 1;
+      }
     }
+
+    if (!inOrder) {
+      final matching = earlierEntries.where(matches).toList()
+        ..sort((a, b) => a.occurredAtMs.compareTo(b.occurredAtMs));
+      count = matching.length;
+      streak = 0;
+      if (count > 0) {
+        wasMinor = matching.last.amountMinor;
+        for (int i = count - 1; i >= 0; i--) {
+          if (matching[i].amountMinor != wasMinor) break;
+          streak++;
+        }
+      }
+    }
+
+    // The last three, at least, were all the same, and this one is not.
+    if (count < 3 || streak < 3) return null;
+    if (entry.amountMinor == wasMinor) return null;
 
     return PriceChangedFinding(
       entryId: entry.id,

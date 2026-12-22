@@ -62,6 +62,9 @@ class Reading {
   final String? fromProvider;
   final List<TextSpanMark> marks;
 
+  /// The person a rule of the user's gives this money to. Set only by a rule.
+  final int? personId;
+
   const Reading({
     required this.result,
     this.kind,
@@ -96,6 +99,7 @@ class Reading {
     this.reverses,
     this.fromProvider,
     this.marks = const [],
+    this.personId,
   });
 
   const Reading.ignore()
@@ -131,7 +135,8 @@ class Reading {
         categoryHint = null,
         reverses = null,
         fromProvider = null,
-        marks = const [];
+        marks = const [],
+        personId = null;
 
   Reading copyWith({
     ParseResult? result,
@@ -168,6 +173,7 @@ class Reading {
     String? reverses,
     String? fromProvider,
     List<TextSpanMark>? marks,
+    int? personId,
   }) {
     return Reading(
       result: result ?? this.result,
@@ -203,17 +209,22 @@ class Reading {
       reverses: reverses ?? this.reverses,
       fromProvider: fromProvider ?? this.fromProvider,
       marks: marks ?? this.marks,
+      personId: personId ?? this.personId,
     );
   }
 }
 
 class ProviderSpec {
   final String name;
+
+  /// The name as people write it in Bangla, where there is one.
+  final String? nameBn;
   final String type; // bank | wallet
   final List<String> senders;
 
   const ProviderSpec({
     required this.name,
+    this.nameBn,
     required this.type,
     required this.senders,
   });
@@ -242,6 +253,24 @@ abstract class CountryPack {
   List<String> get leftOut;
   List<ProviderSpec> get providers;
 
+  /// The money of the country in plain words, as in "2,500.00 taka".
+  String get moneyName => currency;
+
+  /// The same word in Bangla.
+  String get moneyNameBn => moneyName;
+
+  /// The country's name in Bangla.
+  String get countryBn => country;
+
+  /// The country's name in the language of the screen.
+  String countryIn({required bool bangla}) => bangla ? countryBn : country;
+
+  /// The wallets of the country, by name, in the pack's order.
+  List<String> get walletNames => [
+        for (final p in providers)
+          if (p.type == 'wallet') p.name,
+      ];
+
   /// Matches a raw SMS sender to a provider in this pack, or returns
   /// [SenderMatch.ignore] (e.g. India -P/-G), or null if unknown.
   SenderMatch? matchSender(String rawSender) {
@@ -265,6 +294,23 @@ abstract class CountryPack {
 
   /// Maps a known merchant/biller name to a starting category, or null.
   String? categoryForParty(String party) => null;
+
+  /// How a party is written on a row. A message often prints a common name in
+  /// capitals. The ledger keeps the party as printed, and a row shows the
+  /// name as people write it when the pack knows it.
+  String partyName(String party) => party;
+
+  /// An account that still has its provider's name, in the language on
+  /// screen. A name the user gave is shown as they wrote it.
+  String accountName(String name, {required bool bangla}) {
+    if (!bangla) return name;
+    for (final provider in providers) {
+      if (provider.name == name && provider.nameBn != null) {
+        return provider.nameBn!;
+      }
+    }
+    return name;
+  }
 
   static String normalizeSender(String raw) {
     return raw.trim().toLowerCase().replaceAll(RegExp(r'[\s\-_]'), '');

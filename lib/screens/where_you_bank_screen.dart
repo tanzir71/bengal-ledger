@@ -12,11 +12,16 @@ class WhereYouBankScreen extends StatefulWidget {
   final bool fromSettings;
   final VoidCallback? onContinue;
 
+  /// On first run the screen is not on top of another, so the arrow needs
+  /// to be told where back is.
+  final VoidCallback? onBack;
+
   const WhereYouBankScreen({
     super.key,
     required this.store,
     this.fromSettings = false,
     this.onContinue,
+    this.onBack,
   });
 
   @override
@@ -60,57 +65,87 @@ class _WhereYouBankScreenState extends State<WhereYouBankScreen> {
     final chosen = PackRegistry.byId(_selectedId);
 
     return Scaffold(
+      backgroundColor: p.canvas,
       appBar: AppBar(
-        title: Text(s.t('country'), style: LedgerTokens.title(p.ink)),
+        automaticallyImplyLeading: false,
+        leadingWidth: 56,
+        leading: IconButton(
+          tooltip: s.t('back'),
+          icon: Icon(Icons.arrow_back, color: p.ink, size: 22),
+          onPressed: widget.onBack ?? () => Navigator.of(context).maybePop(),
+        ),
+        title: Text(s.t('where_you_bank')),
+      ),
+      bottomNavigationBar: BottomActions(
+        primaryLabel: s.t('continue_btn'),
+        onPrimary: _saveAndContinue,
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(
           LedgerTokens.space20,
           LedgerTokens.space8,
           LedgerTokens.space20,
-          LedgerTokens.space28,
+          LedgerTokens.space20,
         ),
         children: [
-          Text(s.t('where_you_bank_title'), style: LedgerTokens.title(p.ink)),
+          Semantics(
+            header: true,
+            child: Text(
+              s.t('where_you_bank_title'),
+              style: LedgerTokens.title(p.ink),
+            ),
+          ),
           const SizedBox(height: LedgerTokens.space8),
-          Text(s.t('where_you_bank_sub'), style: LedgerTokens.body(p.ink2)),
-          const SizedBox(height: LedgerTokens.space16),
+          Text(s.t('where_you_bank_sub'), style: LedgerTokens.small(p.ink2)),
+          const SizedBox(height: LedgerTokens.space8),
           for (final CountryPack pack in packs)
-            InkWell(
-              onTap: () => setState(() {
-                _selectedId = pack.id;
-                _extraPackIds.remove(pack.id);
-              }),
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 56),
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: p.line)),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${pack.country} (${pack.currency})',
-                            style: LedgerTokens.strong(p.ink),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(pack.summary, style: LedgerTokens.small(p.ink2)),
-                        ],
-                      ),
+            MergeSemantics(
+              child: Semantics(
+                selected: pack.id == _selectedId,
+                button: true,
+                child: InkWell(
+                  onTap: () => setState(() {
+                    _selectedId = pack.id;
+                    _extraPackIds.remove(pack.id);
+                  }),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 62),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    decoration: BoxDecoration(
+                      border: Border(bottom: BorderSide(color: p.line)),
                     ),
-                    if (pack.id == _selectedId)
-                      Icon(Icons.check, color: p.ink, size: 20),
-                  ],
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                pack.countryIn(bangla: s.isBangla),
+                                style: LedgerTokens.strong(p.ink),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                pack.summary,
+                                style: LedgerTokens.small(p.ink2),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (pack.id == _selectedId)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 2),
+                            child: Icon(Icons.check, color: p.ink, size: 20),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
-          const SizedBox(height: LedgerTokens.space20),
+          const SizedBox(height: LedgerTokens.space16),
           Container(
-            padding: const EdgeInsets.all(LedgerTokens.space16),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
             decoration: BoxDecoration(
               color: p.surface,
               border: Border.all(color: p.line),
@@ -120,8 +155,10 @@ class _WhereYouBankScreenState extends State<WhereYouBankScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'In ${chosen.country}',
-                  style: LedgerTokens.strong(p.ink),
+                  s.format('in_country', {
+                    'country': chosen.countryIn(bangla: s.isBangla),
+                  }),
+                  style: LedgerTokens.label(p.ink2),
                 ),
                 const SizedBox(height: LedgerTokens.space8),
                 for (int i = 0; i < chosen.leftOut.length; i++) ...[
@@ -138,7 +175,7 @@ class _WhereYouBankScreenState extends State<WhereYouBankScreen> {
             for (final pack in packs)
               if (pack.id != _selectedId)
                 LedgerSwitchRow(
-                  title: '${pack.country} (${pack.currency})',
+                  title: pack.countryIn(bangla: s.isBangla),
                   subtitle: pack.summary,
                   value: _extraPackIds.contains(pack.id),
                   onChanged: (v) => setState(() {
@@ -150,12 +187,6 @@ class _WhereYouBankScreenState extends State<WhereYouBankScreen> {
                   }),
                 ),
           ],
-          const SizedBox(height: LedgerTokens.space20),
-          LedgerButton(
-            label: s.t('continue_btn'),
-            expand: true,
-            onPressed: _saveAndContinue,
-          ),
         ],
       ),
     );

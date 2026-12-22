@@ -200,6 +200,8 @@ void main() {
           store: store,
           sender: taught['sender'] as String,
           messageBody: taught['first'] as String,
+          // The time drawn on screen 25.
+          messageTime: DateTime.parse('2026-12-21T16:40:00+06:00').toLocal(),
           matchingEarlierCount: 14,
           initialPicks: Map<String, String>.from(taught['picks'] as Map),
         ),
@@ -209,6 +211,37 @@ void main() {
       expect(find.text('Teach this message'), findsOneWidget);
       expect(find.text('Tap each part of the message'), findsOneWidget);
       expect(find.text('Save and read 14 more'), findsOneWidget);
+      // The words of screen 25 in handover/05-design.md.
+      expect(
+        find.text('The app will then read every message from ABCBANK that '
+            'is written this way.'),
+        findsOneWidget,
+      );
+      for (final row in [
+        'Amount',
+        'Balance after',
+        'Who or where',
+        'Charge',
+        'Reference',
+        'This money',
+        'Went out',
+        'Came in',
+        'Moved',
+        'Not now',
+      ]) {
+        expect(find.text(row), findsOneWidget, reason: row);
+      }
+      // The picks of the fixture fill their rows, and a row with no pick
+      // says how to fill it.
+      expect(find.text('1,500.00'), findsOneWidget);
+      expect(find.text('8,250.00'), findsOneWidget);
+      expect(find.text('GREEN MART'), findsOneWidget);
+      expect(find.text('Tap it in the message'), findsOneWidget);
+      expect(
+        find.text('14 more messages from ABCBANK are written this way. They '
+            'are counted only if their balances follow one another.'),
+        findsOneWidget,
+      );
 
       await expectLater(
         find.byType(MaterialApp),

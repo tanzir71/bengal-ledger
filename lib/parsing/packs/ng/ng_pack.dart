@@ -11,7 +11,16 @@ class NigeriaPack extends CountryPack {
   String get country => 'Nigeria';
 
   @override
+  String get countryBn => 'নাইজেরিয়া';
+
+  @override
   String get currency => 'NGN';
+
+  @override
+  String get moneyName => 'naira';
+
+  @override
+  String get moneyNameBn => 'নাইরা';
 
   @override
   List<String> get signs => const ['NGN', 'N', '₦'];

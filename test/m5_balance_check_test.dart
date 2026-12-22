@@ -10,6 +10,7 @@ import 'package:bengal_ledger/data/models.dart';
 import 'package:bengal_ledger/ledger/balance_check.dart';
 import 'package:bengal_ledger/ledger/totals.dart';
 import 'package:bengal_ledger/screens/account_screen.dart';
+import 'package:bengal_ledger/screens/add_entry_screen.dart';
 import 'package:bengal_ledger/screens/missing_money_screen.dart';
 
 Future<LedgerStore> _openDemoStore(WidgetTester tester) async {
@@ -349,15 +350,543 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
+      final fixture = jsonDecode(
+        File('handover/data/demo-month.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      final expected = fixture['expect'] as Map<String, dynamic>;
+      final balances = expected['balancesMinor'] as Map<String, dynamic>;
+      final thisMonth = expected['bKashThisMonth'] as Map<String, dynamic>;
+      final gapExpect = expected['gap'] as Map<String, dynamic>;
+      final opening = fixture['opening'] as Map<String, dynamic>;
+
       final store = await _openDemoStore(tester);
       final bkash = store.accounts.firstWhere((a) => a.name == 'bKash');
       final gap = store.computedChecks.firstWhere((c) => c.state == CheckState.open);
+      final opened = <String>[];
 
-      // 08 Account
+      // 08 Account, as drawn in handover/screens/08-account.png.
       await tester.pumpWidget(MaterialApp(
         key: const ValueKey('s08'),
         theme: LedgerTheme.light(),
         home: AccountScreen(
+          store: store,
+          accountId: bkash.id!,
+          onOpenEntry: (e) => opened.add('entry ${e.party}'),
+          onOpenGap: (c) => opened.add('gap ${c.gapMinor}'),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('bKash'), findsOneWidget);
+      expect(find.byTooltip('Back'), findsOneWidget);
+      expect(find.text('Wallet, from the message at 9:12 am'), findsOneWidget);
+      expect(
+        find.text(
+          '৳\u200A${_plain(balances['bKash'] as int)}',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          '+${_plain((expected['changeThisMonthMinor'] as Map)['bKash'] as int)}'
+          ' since 1 December',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+      for (final words in ['Month', '3 months', 'Year', 'All']) {
+        expect(find.text(words), findsOneWidget, reason: words);
+      }
+      // Came in, Went out and Charges for the range, from the fixture.
+      expect(find.text('Came in'), findsOneWidget);
+      expect(find.text('Went out'), findsOneWidget);
+      expect(find.text('Charges'), findsNWidgets(2));
+      expect(
+        find.text(_plain(thisMonth['cameInMinor'] as int)),
+        findsOneWidget,
+      );
+      expect(
+        find.text(_plain(thisMonth['wentOutMinor'] as int)),
+        findsOneWidget,
+      );
+      expect(
+        find.text(_plain(thisMonth['chargesMinor'] as int)),
+        findsOneWidget,
+      );
+      expect(_plain(thisMonth['cameInMinor'] as int), '16,067.30');
+      expect(_plain(thisMonth['wentOutMinor'] as int), '13,165.50');
+      expect(_plain(thisMonth['chargesMinor'] as int), '65.50');
+
+      // Three tabs, and the table of checks: every message that printed a
+      // balance, newest first.
+      expect(find.text('Checks'), findsOneWidget);
+      expect(find.text('Entries'), findsOneWidget);
+      expect(find.text('After'), findsOneWidget);
+      expect(find.text('Should be'), findsOneWidget);
+      expect(find.text('bKash says'), findsOneWidget);
+
+      Finder near(String title, String words) => find.descendant(
+            of: find.ancestor(
+              of: find.text(title),
+              matching: find.byType(InkWell),
+            ),
+            matching: find.text(words),
+          );
+      for (final (title, second, shouldBe, says) in [
+        ('Chaldal', '22 Dec, 9:12 am', '4,402.30', '4,402.30'),
+        (
+          'Ma',
+          '${_plain(gapExpect['amountMinor'] as int)} missing',
+          _plain(gapExpect['expectedMinor'] as int),
+          _plain(gapExpect['statedMinor'] as int),
+        ),
+        ('Pathao', '19 Dec, 8:40 pm', '7,187.30', '7,187.30'),
+        ('Cashback', '18 Dec, 2:26 pm', '7,967.30', '7,967.30'),
+        ('Link3', '13 Dec, 10:31 am', '7,900.00', '7,900.00'),
+      ]) {
+        expect(find.text(title), findsOneWidget, reason: title);
+        expect(near(title, second), findsOneWidget, reason: '$title $second');
+        if (shouldBe == says) {
+          expect(near(title, says), findsNWidgets(2), reason: '$title $says');
+        } else {
+          expect(near(title, shouldBe), findsOneWidget, reason: title);
+          expect(near(title, says), findsOneWidget, reason: title);
+        }
+      }
+      expect(_plain(gapExpect['amountMinor'] as int), '320.00');
+      expect(_plain(gapExpect['expectedMinor'] as int), '5,182.30');
+      expect(_plain(gapExpect['statedMinor'] as int), '4,862.30');
+      double top(String words) => tester.getTopLeft(find.text(words)).dy;
+      expect(top('Chaldal'), lessThan(top('Ma')));
+      expect(top('Ma'), lessThan(top('Pathao')));
+      expect(top('Pathao'), lessThan(top('Cashback')));
+      expect(top('Cashback'), lessThan(top('Link3')));
+      // The gap is the one row with a red arrow to 09. Every other row that
+      // is on the screen has a green check.
+      expect(
+        find.descendant(
+          of: find.ancestor(
+            of: find.text('Ma'),
+            matching: find.byType(InkWell),
+          ),
+          matching: find.byIcon(Icons.chevron_right),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byIcon(Icons.chevron_right), findsOneWidget);
+      for (final title in ['Chaldal', 'Pathao', 'Cashback', 'Link3']) {
+        expect(
+          find.descendant(
+            of: find.ancestor(
+              of: find.text(title),
+              matching: find.byType(InkWell),
+            ),
+            matching: find.byIcon(Icons.check),
+          ),
+          findsOneWidget,
+          reason: title,
+        );
+      }
+      await expectLater(
+        find.byType(AccountScreen),
+        matchesGoldenFile('goldens/08_account.png'),
+      );
+
+      // The red arrow opens 09 with the gap of the fixture.
+      await tester.tap(find.text('Ma'));
+      await tester.pumpAndSettle();
+      expect(opened, ['gap ${gapExpect['amountMinor']}']);
+
+      // The oldest messages are at the foot. The first one is checked
+      // against the balance the account began with.
+      await tester.drag(find.byType(ListView), const Offset(0, -700));
+      await tester.pumpAndSettle();
+      expect(near('DESCO', '3 Dec, 8:14 pm'), findsOneWidget);
+      expect(near('DESCO', '8,910.50'), findsNWidgets(2));
+      final firstBalance = _plain((opening['bKash'] as int) + 1000000);
+      expect(firstBalance, '11,820.50');
+      expect(find.text('1 Dec, 6:21 pm'), findsOneWidget);
+      expect(find.text(firstBalance), findsNWidgets(2));
+      expect(find.text('From DBBL'), findsNWidgets(2));
+      // Eleven messages printed a balance: ten agree and one does not.
+      final messagesWithBalance = (fixture['messages'] as List)
+          .where((m) => (m as Map)['sender'] == 'bKash')
+          .length;
+      expect(messagesWithBalance, 11);
+      await tester.drag(find.byType(ListView), const Offset(0, 700));
+      await tester.pumpAndSettle();
+
+      // Entries: the ledger of 06 for this account, the gap in its place.
+      await tester.tap(find.text('Entries'));
+      await tester.pumpAndSettle();
+      expect(find.text('After'), findsNothing);
+      expect(find.text('Chaldal'), findsOneWidget);
+      expect(find.text('460.00'), findsOneWidget);
+      expect(find.text('Not explained'), findsOneWidget);
+      expect(find.text('19 to 21 Dec'), findsOneWidget);
+      expect(find.text(_plain(gapExpect['amountMinor'] as int)), findsOneWidget);
+      expect(top('Chaldal'), lessThan(top('Ma')));
+      expect(top('Ma'), lessThan(top('Not explained')));
+      expect(top('Not explained'), lessThan(top('Pathao')));
+      await tester.tap(find.text('Chaldal'));
+      await tester.pumpAndSettle();
+      expect(opened.last, 'entry CHALDAL');
+      await tester.tap(find.text('Not explained'));
+      await tester.pumpAndSettle();
+      expect(opened.last, 'gap ${gapExpect['amountMinor']}');
+      // The cash out of 4 Dec names its charge here, on the account that
+      // paid it.
+      await tester.scrollUntilVisible(
+        find.text('bKash to Cash'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        find.text('Your own money, moved, charge 55.50'),
+        findsOneWidget,
+      );
+      await tester.drag(find.byType(ListView), const Offset(0, 3000));
+      await tester.pumpAndSettle();
+
+      // Charges: by month, with the kind of charge under it.
+      await tester.tap(find.text('Charges').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Chaldal'), findsNothing);
+      expect(find.text('December 2026'), findsOneWidget);
+      expect(
+        find.text(_plain(thisMonth['chargesMinor'] as int)),
+        findsNWidgets(2),
+      );
+      // December: the cash out of 4 Dec, and two sends of 5.00 each.
+      // November: one cash out, from the history of the fixture.
+      final history = (fixture['historyEntries'] as List)
+          .cast<Map<String, dynamic>>()
+          .where((e) => e['account'] == 'bKash' && (e['feeMinor'] as int) > 0)
+          .toList();
+      expect(history, hasLength(1));
+      expect((history.single['at'] as String).substring(0, 7), '2026-11');
+      expect(history.single['toAccount'], 'Cash');
+      final november = _plain(history.single['feeMinor'] as int);
+      expect(november, '40.00');
+      expect(find.text('November 2026'), findsOneWidget);
+      expect(find.text(november), findsNWidgets(2));
+      expect(find.text('Cash out'), findsNWidgets(2));
+      expect(find.text('55.50'), findsOneWidget);
+      expect(find.text('Paying and sending'), findsOneWidget);
+      expect(find.text('10.00'), findsOneWidget);
+      expect(top('December 2026'), lessThan(top('November 2026')));
+      // Under a month the largest kind of charge comes first.
+      expect(top('55.50'), lessThan(top('10.00')));
+
+      // "All" begins where the ledger of the fixture begins, on 1 July, and
+      // the list of entries then names each month.
+      final historyOpening = fixture['historyOpening'] as Map<String, dynamic>;
+      expect((historyOpening['at'] as String).substring(0, 10), '2026-07-01');
+      await tester.tap(find.text('All'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          '+${_plain((balances['bKash'] as int) - (historyOpening['bKash'] as int))}'
+          ' since 1 July',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Entries'));
+      await tester.pumpAndSettle();
+      expect(find.text('December 2026'), findsOneWidget);
+      await tester.tap(find.text('Month'));
+      await tester.pumpAndSettle();
+      expect(find.text('December 2026'), findsNothing);
+      expect(find.text('Chaldal'), findsOneWidget);
+
+      // The menu: rename and close. Only cash can have its balance set.
+      await tester.tap(find.byTooltip('More'));
+      await tester.pumpAndSettle();
+      expect(find.text('Rename'), findsOneWidget);
+      expect(find.text('Close account'), findsOneWidget);
+      expect(find.text('Set balance'), findsNothing);
+      await tester.tapAt(const Offset(10, 880));
+      await tester.pumpAndSettle();
+
+      // Cash has no Checks tab, and its balance comes from the entries.
+      final cash = store.accounts.firstWhere((a) => a.type == AccountType.cash);
+      await tester.pumpWidget(MaterialApp(
+        key: const ValueKey('s08cash'),
+        theme: LedgerTheme.light(),
+        home: AccountScreen(
+          store: store,
+          accountId: cash.id!,
+          onOpenEntry: (_) {},
+          onOpenGap: (_) {},
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('Cash'), findsOneWidget);
+      expect(find.text('Cash in hand, from your entries'), findsOneWidget);
+      expect(
+        find.text(
+          '৳\u200A${_plain(balances['Cash'] as int)}',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Checks'), findsNothing);
+      expect(find.text('Entries'), findsOneWidget);
+      // The cash out and the ATM withdrawal came in here. Their charges
+      // were paid by the accounts the money left.
+      expect(find.text('bKash to Cash'), findsOneWidget);
+      expect(find.text('DBBL to Cash'), findsOneWidget);
+      expect(find.text('Your own money, moved'), findsNWidgets(2));
+      expect(find.textContaining('charge'), findsNothing);
+      await tester.tap(find.byTooltip('More'));
+      await tester.pumpAndSettle();
+      expect(find.text('Set balance'), findsOneWidget);
+      await tester.tapAt(const Offset(10, 880));
+      await tester.pumpAndSettle();
+
+      // 09 Missing money, as drawn in handover/screens/09-missing-money.png.
+      await tester.pumpWidget(MaterialApp(
+        key: const ValueKey('s09'),
+        theme: LedgerTheme.light(),
+        home: ListenableBuilder(
+          listenable: store,
+          builder: (_, __) => MissingMoneyScreen(store: store, check: gap),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Close'), findsOneWidget);
+      for (final words in [
+        'bKash',
+        '320.00 left bKash and no message says why',
+        'After Pathao, 19 Dec',
+        '7,187.30',
+        'Ma, 21 Dec, with charge',
+        '\u22122,005.00',
+        'Should be',
+        _plain(gapExpect['expectedMinor'] as int),
+        'bKash says',
+        _plain(gapExpect['statedMinor'] as int),
+        'Missing',
+        _plain(gapExpect['amountMinor'] as int),
+        'What happened?',
+        'I spent it',
+        'Add who and what for',
+        'I moved it',
+        'To cash or another account',
+        'I have the message',
+        'Paste it and the ledger reads it',
+        'Leave it as not explained',
+        'It stays visible in the ledger and is left out of spending',
+      ]) {
+        expect(find.text(words), findsOneWidget, reason: words);
+      }
+      await expectLater(
+        find.byType(MissingMoneyScreen),
+        matchesGoldenFile('goldens/09_missing_money.png'),
+      );
+
+      // "I spent it" opens Add with the amount, the day and the account
+      // filled in.
+      await tester.tap(find.text('I spent it'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AddEntryScreen), findsOneWidget);
+      expect(find.text('৳\u200A320'), findsOneWidget);
+      expect(find.text('Sun 20 Dec'), findsOneWidget);
+      expect(find.text('bKash'), findsOneWidget);
+      expect(find.text('Spent'), findsNWidgets(2));
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AddEntryScreen), findsNothing);
+
+      // "I moved it" opens Add on Moved, from this account.
+      await tester.tap(find.text('I moved it'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AddEntryScreen), findsOneWidget);
+      expect(find.text('৳\u200A320'), findsOneWidget);
+      expect(find.text('Moved'), findsNWidgets(2));
+      expect(find.text('bKash'), findsOneWidget);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+
+      // Leaving it closes the gap and keeps it in the ledger.
+      final before = store.entries.length;
+      await tester.tap(find.text('Leave it as not explained'));
+      await _until(tester, () => store.entries.length > before);
+      expect(
+        store.computedChecks.where((c) => c.state == CheckState.open),
+        isEmpty,
+      );
+      expect(store.entries.length, before + 1);
+      expect(
+        store.entries.where((e) => e.source == EntrySource.gap).single.amountMinor,
+        gapExpect['amountMinor'],
+      );
+    });
+
+    testWidgets('08 menu sets the cash balance, renames and closes the account', (tester) async {
+      tester.view.physicalSize = const Size(412, 892);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final balances = ((jsonDecode(
+        File('handover/data/demo-month.json').readAsStringSync(),
+      ) as Map<String, dynamic>)['expect'] as Map<String, dynamic>)['balancesMinor']
+          as Map<String, dynamic>;
+      final store = await _openDemoStore(tester);
+      final id = store.accounts.firstWhere((a) => a.type == AccountType.cash).id!;
+      Account cash() => store.accounts.firstWhere((a) => a.id == id);
+      await tester.pumpWidget(MaterialApp(
+        theme: LedgerTheme.light(),
+        home: AccountScreen(
+          store: store,
+          accountId: id,
+          onOpenEntry: (_) {},
+          onOpenGap: (_) {},
+        ),
+      ));
+      await tester.pumpAndSettle();
+      Future<void> choose(String item) async {
+        await tester.tap(find.byTooltip('More'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(item));
+        await tester.pumpAndSettle();
+      }
+
+      // Set balance: the field holds the balance as it is, 7,050.00.
+      final whole = (balances['Cash'] as int) ~/ 100;
+      await choose('Set balance');
+      expect(find.text('$whole.00'), findsOneWidget);
+      // Cancel changes nothing.
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(store.accountBalanceMinor(cash()), balances['Cash']);
+      await choose('Set balance');
+      await tester.enterText(find.byType(TextFormField), '7100');
+      await tester.tap(find.text('Save'));
+      await _until(tester, () => store.accountBalanceMinor(cash()) == 710000);
+      expect(store.accountBalanceMinor(cash()), 710000);
+      expect(
+        find.text('৳\u200A7,100.00', findRichText: true),
+        findsOneWidget,
+      );
+
+      // Rename.
+      await choose('Rename');
+      expect(find.text('Cash'), findsNWidgets(2));
+      await tester.enterText(find.byType(TextFormField), 'Purse');
+      await tester.tap(find.text('Save'));
+      await _until(tester, () => cash().name == 'Purse');
+      expect(cash().name, 'Purse');
+      expect(find.text('Purse'), findsOneWidget);
+      expect(store.accountBalanceMinor(cash()), 710000);
+
+      // Close account.
+      expect(cash().state, AccountState.active);
+      await choose('Close account');
+      await _until(tester, () => cash().state == AccountState.closed);
+      expect(cash().state, AccountState.closed);
+    });
+
+    testWidgets('09 reads a pasted message and the gap closes', (tester) async {
+      tester.view.physicalSize = const Size(412, 892);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final pasted = (jsonDecode(
+        File('handover/data/cases.json').readAsStringSync(),
+      ) as Map<String, dynamic>)['pasted'] as Map<String, dynamic>;
+      final store = await _openDemoStore(tester);
+      final gap = store.computedChecks.firstWhere((c) => c.state == CheckState.open);
+      // Opened over another page, as the app opens it, so that it closes
+      // when the answer is in.
+      final closedWith = <bool?>[];
+      await tester.pumpWidget(MaterialApp(
+        theme: LedgerTheme.light(),
+        home: Builder(
+          builder: (ctx) => TextButton(
+            onPressed: () async {
+              closedWith.add(await Navigator.of(ctx).push<bool>(
+                MaterialPageRoute(
+                  builder: (_) => MissingMoneyScreen(store: store, check: gap),
+                ),
+              ));
+            },
+            child: const Text('open'),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('I have the message'));
+      await tester.pumpAndSettle();
+      expect(find.text('Paste a message'), findsOneWidget);
+      // Cancel reads nothing.
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('Paste a message'), findsNothing);
+      expect(
+        store.computedChecks.where((c) => c.state == CheckState.open),
+        hasLength(1),
+      );
+
+      final idsBefore = {for (final e in store.entries) e.id};
+      await tester.tap(find.text('I have the message'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), pasted['text'] as String);
+      await tester.tap(find.text('Read it'));
+      await _until(tester, () => closedWith.isNotEmpty);
+      expect(closedWith, [true]);
+      expect(find.byType(MissingMoneyScreen), findsNothing);
+      final expectPasted = pasted['expect'] as Map<String, dynamic>;
+      final added =
+          store.entries.where((e) => !idsBefore.contains(e.id)).toList();
+      expect(added, hasLength(1));
+      expect(added.single.kind, expectPasted['kind']);
+      expect(added.single.amountMinor, expectPasted['amountMinor']);
+      expect(added.single.accountId, gap.accountId);
+      expect(
+        store.computedChecks
+            .where((c) => c.state == CheckState.open)
+            .fold<int>(0, (sum, c) => sum + c.gapMinor.abs()),
+        expectPasted['gapAfterMinor'],
+      );
+      // The message prints its own time, so the entry is booked at that time
+      // and not in the middle of the gap.
+      expect(
+        DateTime.fromMillisecondsSinceEpoch(added.single.occurredAt),
+        DateTime.fromMillisecondsSinceEpoch(
+          DateTime.parse(expectPasted['at'] as String).millisecondsSinceEpoch,
+        ),
+      );
+    });
+
+    testWidgets('08 and 09 hold together in Bangla, in the dark, at 200% text', (tester) async {
+      tester.view.physicalSize = const Size(412, 892);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final store = await _openDemoStore(tester);
+      await tester.runAsync(() => store.setLanguage('bn'));
+      final s = store.strings;
+      final bkash = store.accounts.firstWhere((a) => a.name == 'bKash');
+      final gap = store.computedChecks.firstWhere((c) => c.state == CheckState.open);
+      Widget app(Key key, Widget home) => MaterialApp(
+            key: key,
+            theme: LedgerTheme.dark(),
+            builder: (ctx, child) => MediaQuery(
+              data: MediaQuery.of(ctx).copyWith(
+                textScaler: const TextScaler.linear(2.0),
+              ),
+              child: child!,
+            ),
+            home: home,
+          );
+
+      await tester.pumpWidget(app(
+        const ValueKey('bn08'),
+        AccountScreen(
           store: store,
           accountId: bkash.id!,
           onOpenEntry: (_) {},
@@ -365,30 +894,131 @@ void main() {
         ),
       ));
       await tester.pumpAndSettle();
-      expect(find.text('bKash'), findsOneWidget);
-      expect(find.text('Checks'), findsOneWidget);
-      expect(find.text('320.00 not explained'), findsOneWidget);
-      await expectLater(
-        find.byType(AccountScreen),
-        matchesGoldenFile('goldens/08_account.png'),
+      expect(tester.takeException(), isNull);
+      // The balance of the fixture, 4,402.30, in Bangla digits.
+      expect(
+        find.text('৳\u200A৪,৪০২.৩০', findRichText: true),
+        findsOneWidget,
       );
+      final list = find.byType(Scrollable).first;
+      // With large text the row of the gap names its two figures itself:
+      // 5,182.30 should be there, and the account says 4,862.30.
+      await tester.scrollUntilVisible(
+        find.textContaining('৪,৮৬২.৩০'),
+        200,
+        scrollable: list,
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('৫,১৮২.৩০'), findsOneWidget);
+      expect(find.textContaining('৩২০.০০'), findsOneWidget);
+      for (final tab in ['tab_entries', 'tab_charges']) {
+        // "Charges" is also the name of a figure above the tabs.
+        final label = find.text(s.t(tab)).last;
+        await tester.scrollUntilVisible(label, -200, scrollable: list);
+        await tester.tap(label);
+        await tester.pumpAndSettle();
+        await tester.drag(list, const Offset(0, -900));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: tab);
+        await tester.drag(list, const Offset(0, 3000));
+        await tester.pumpAndSettle();
+      }
 
-      // 09 Missing money
-      await tester.pumpWidget(MaterialApp(
-        key: const ValueKey('s09'),
-        theme: LedgerTheme.light(),
-        home: MissingMoneyScreen(store: store, check: gap),
+      await tester.pumpWidget(app(
+        const ValueKey('bn09'),
+        MissingMoneyScreen(store: store, check: gap),
       ));
       await tester.pumpAndSettle();
-      expect(find.text('320.00 left bKash and no message says why'), findsOneWidget);
-      expect(find.text('I spent it'), findsOneWidget);
-      expect(find.text('I moved it'), findsOneWidget);
-      expect(find.text('I have the message'), findsOneWidget);
-      expect(find.text('Leave as not explained'), findsOneWidget);
-      await expectLater(
-        find.byType(MissingMoneyScreen),
-        matchesGoldenFile('goldens/09_missing_money.png'),
+      expect(tester.takeException(), isNull);
+      expect(find.text('৩২০.০০'), findsOneWidget);
+      expect(find.text('৭,১৮৭.৩০'), findsOneWidget);
+      expect(find.text('\u2212২,০০৫.০০'), findsOneWidget);
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -900));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(s.t('answer_leave_it')), findsOneWidget);
+    });
+
+    testWidgets('09 says so when money arrived and no message says why', (tester) async {
+      tester.view.physicalSize = const Size(412, 892);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final store = await _openDemoStore(tester);
+      final gap = store.computedChecks.firstWhere((c) => c.state == CheckState.open);
+      // The same pair of balances, with the money having come in instead.
+      final arrived = ComputedCheck(
+        accountId: gap.accountId,
+        fromMessageId: gap.fromMessageId,
+        toMessageId: gap.toMessageId,
+        fromAtMs: gap.fromAtMs,
+        toAtMs: gap.toAtMs,
+        previousBalanceMinor: gap.previousBalanceMinor,
+        entriesDeltaMinor: gap.entriesDeltaMinor,
+        expectedMinor: gap.expectedMinor,
+        statedMinor: gap.expectedMinor + 32000,
+        gapMinor: -32000,
+        state: CheckState.open,
       );
+      await tester.pumpWidget(MaterialApp(
+        theme: LedgerTheme.light(),
+        home: MissingMoneyScreen(store: store, check: arrived),
+      ));
+      await tester.pumpAndSettle();
+      for (final words in [
+        '320.00 arrived in bKash and no message says why',
+        'Should be',
+        '5,182.30',
+        'bKash says',
+        '5,502.30',
+        'Arrived',
+        '320.00',
+        'Someone sent it',
+        'I moved it',
+        'I have the message',
+        'Leave it as not explained',
+      ]) {
+        expect(find.text(words), findsOneWidget, reason: words);
+      }
+      expect(find.text('I spent it'), findsNothing);
+      expect(find.text('Missing'), findsNothing);
     });
   });
+}
+
+/// Waits, in real time, until the store has done what a tap asked of it,
+/// or five seconds have gone by.
+Future<void> _until(WidgetTester tester, bool Function() done) async {
+  for (int i = 0; i < 100 && !done(); i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump();
+  }
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 150)),
+  );
+  await tester.pumpAndSettle();
+}
+
+/// An amount the way Bangladesh groups it, such as 1,23,456.78.
+String _plain(int minor) {
+  final whole = (minor.abs() ~/ 100).toString();
+  final frac = (minor.abs() % 100).toString().padLeft(2, '0');
+  final buf = StringBuffer();
+  if (whole.length <= 3) {
+    buf.write(whole);
+  } else {
+    final head = whole.substring(0, whole.length - 3);
+    final tail = whole.substring(whole.length - 3);
+    final parts = <String>[];
+    var rest = head;
+    while (rest.length > 2) {
+      parts.insert(0, rest.substring(rest.length - 2));
+      rest = rest.substring(0, rest.length - 2);
+    }
+    if (rest.isNotEmpty) parts.insert(0, rest);
+    buf.write('${parts.join(',')},$tail');
+  }
+  return '$buf.$frac';
 }

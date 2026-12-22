@@ -21,12 +21,12 @@ RELEASED = False
 # Set PLAY_URL only when Google Play listing is live.
 PLAY_URL = ""
 
-VERSION = "2.0.0"
-APK_SIZE = "51 MB"
+VERSION = "2.1.0"
+APK_SIZE = "54 MB"
 APK_URL = "https://github.com/tanzir71/bengal-ledger/releases/latest/download/bengal-ledger.apk"
 REPO_URL = "https://github.com/tanzir71/bengal-ledger"
 AUTHOR_URL = "https://tanziro.com"
-PART_TWO = False
+PART_TWO = True
 
 
 def build_fonts() -> None:
@@ -101,7 +101,7 @@ def render_page(lang: str) -> str:
 
     if not is_bn:
         hero_lead = (
-            "A ledger built from the payment messages already on your phone. Works across Bangladesh, India, Kenya, Nigeria, South Africa, Pakistan and the Philippines. Nothing leaves your device."
+            "A ledger for anyone whose payments are confirmed by SMS, built from the messages already on your phone. It is tested in Bangladesh, reads and asks first in India, Kenya, Nigeria and South Africa, and is learning Pakistan and the Philippines. Nothing leaves your phone."
             if PART_TWO
             else "A ledger built from the payment SMS already on your phone. It reads bank and mobile wallet alerts, checks every printed balance, and never asks for internet access."
         )
@@ -123,14 +123,14 @@ def render_page(lang: str) -> str:
             """
             <p class="muted"><strong>Bangladesh (tested):</strong></p>
             <div class="senders-list">
-              <span class="sender-pill">bKash</span><span class="sender-pill">Nagad</span><span class="sender-pill">Pathao Pay</span><span class="sender-pill">DBBL</span><span class="sender-pill">BRAC Bank</span><span class="sender-pill">City Bank</span><span class="sender-pill">Islami Bank</span><span class="sender-pill">EBL</span>
+              <span class="sender-pill">bKash</span><span class="sender-pill">Nagad</span><span class="sender-pill">Pathao Pay</span><span class="sender-pill">DBBL</span><span class="sender-pill">EBL</span><span class="sender-pill">City Bank and AMEX</span><span class="sender-pill">Al-Arafah</span><span class="sender-pill">Midland</span>
             </div>
             <p class="muted" style="margin-top:20px;"><strong>Reads, and asks first (proving):</strong></p>
             <div class="senders-list">
-              <span class="sender-pill">India: HDFC, SBI, ICICI, Axis, UPI</span>
-              <span class="sender-pill">Kenya: M-PESA, Airtel Money, KCB, Equity, Co-op Bank</span>
-              <span class="sender-pill">Nigeria: GTBank, Zenith, Moniepoint, OPay</span>
-              <span class="sender-pill">South Africa: Capitec, FNB, Standard Bank, Absa, Nedbank</span>
+              <span class="sender-pill">India: HDFC Bank, State Bank of India, Axis Bank</span>
+              <span class="sender-pill">Kenya: M-PESA, Airtel Money, KCB, Equity Bank, Co-operative Bank</span>
+              <span class="sender-pill">Nigeria: GTBank, Zenith Bank, Moniepoint, OPay</span>
+              <span class="sender-pill">South Africa: FNB, Absa, Capitec</span>
             </div>
             <p class="muted" style="margin-top:20px;"><strong>Learning:</strong></p>
             <div class="senders-list">
@@ -140,7 +140,7 @@ def render_page(lang: str) -> str:
             if PART_TWO
             else """
             <div class="senders-list">
-              <span class="sender-pill">bKash</span><span class="sender-pill">Nagad</span><span class="sender-pill">Pathao Pay</span><span class="sender-pill">DBBL</span><span class="sender-pill">BRAC Bank</span><span class="sender-pill">City Bank</span><span class="sender-pill">Islami Bank</span><span class="sender-pill">EBL</span>
+              <span class="sender-pill">bKash</span><span class="sender-pill">Nagad</span><span class="sender-pill">Pathao Pay</span><span class="sender-pill">DBBL</span><span class="sender-pill">EBL</span><span class="sender-pill">City Bank and AMEX</span><span class="sender-pill">Al-Arafah</span><span class="sender-pill">Midland</span>
             </div>
             """
         )
@@ -339,7 +339,7 @@ def render_page(lang: str) -> str:
     <section>
       <div class="wrap">
         <h2>Messages it reads</h2>
-        <p class="muted">Built-in layouts tested against sample messages, plus a general fallback reader.</p>
+        <p class="muted">Built-in layouts for the senders below, plus a general reader for a message it has not seen before.</p>
         {senders_block}
       </div>
     </section>
@@ -377,7 +377,7 @@ def render_page(lang: str) -> str:
 """
     else:
         hero_lead_bn = (
-            "আপনার ফোনে থাকা পেমেন্ট এসএমএস থেকেই তৈরি হিসাবের খাতা। বাংলাদেশ, ভারত, কেনিয়া, নাইজেরিয়া, দক্ষিণ আফ্রিকা, পাকিস্তান ও ফিলিপাইনের জন্য তৈরি। কোনো তথ্য ফোন থেকে বাইরে যায় না।"
+            "যাঁদের পেমেন্টের প্রমাণ এসএমএস-এ আসে, তাঁদের জন্য ফোনে থাকা মেসেজ থেকেই তৈরি হিসাবের খাতা। বাংলাদেশে পরীক্ষিত; ভারত, কেনিয়া, নাইজেরিয়া ও দক্ষিণ আফ্রিকায় পড়ে এবং আগে জিজ্ঞেস করে; পাকিস্তান ও ফিলিপাইন শিখছে। কিছুই ফোনের বাইরে যায় না।"
             if PART_TWO
             else "আপনার ফোনে থাকা পেমেন্ট এসএমএস থেকেই তৈরি হিসাবের খাতা। ব্যাংক ও মোবাইল ওয়ালেটের মেসেজ পড়ে, প্রতিটি ব্যালেন্স মিলিয়ে দেখে, এবং কখনো ইন্টারনেট অনুমতি চায় না।"
         )
@@ -385,14 +385,14 @@ def render_page(lang: str) -> str:
             """
             <p class="muted"><strong>বাংলাদেশ (পরীক্ষিত):</strong></p>
             <div class="senders-list">
-              <span class="sender-pill">bKash</span><span class="sender-pill">Nagad</span><span class="sender-pill">Pathao Pay</span><span class="sender-pill">DBBL</span><span class="sender-pill">BRAC Bank</span><span class="sender-pill">City Bank</span><span class="sender-pill">Islami Bank</span><span class="sender-pill">EBL</span>
+              <span class="sender-pill">bKash</span><span class="sender-pill">Nagad</span><span class="sender-pill">Pathao Pay</span><span class="sender-pill">DBBL</span><span class="sender-pill">EBL</span><span class="sender-pill">City Bank and AMEX</span><span class="sender-pill">Al-Arafah</span><span class="sender-pill">Midland</span>
             </div>
             <p class="muted" style="margin-top:20px;"><strong>পড়ে, এবং আগে জিজ্ঞেস করে:</strong></p>
             <div class="senders-list">
-              <span class="sender-pill">ভারত: HDFC, SBI, ICICI, Axis, UPI</span>
-              <span class="sender-pill">কেনিয়া: M-PESA, Airtel Money, KCB, Equity, Co-op Bank</span>
-              <span class="sender-pill">নাইজেরিয়া: GTBank, Zenith, Moniepoint, OPay</span>
-              <span class="sender-pill">দক্ষিণ আফ্রিকা: Capitec, FNB, Standard Bank, Absa, Nedbank</span>
+              <span class="sender-pill">ভারত: HDFC Bank, State Bank of India, Axis Bank</span>
+              <span class="sender-pill">কেনিয়া: M-PESA, Airtel Money, KCB, Equity Bank, Co-operative Bank</span>
+              <span class="sender-pill">নাইজেরিয়া: GTBank, Zenith Bank, Moniepoint, OPay</span>
+              <span class="sender-pill">দক্ষিণ আফ্রিকা: FNB, Absa, Capitec</span>
             </div>
             <p class="muted" style="margin-top:20px;"><strong>শিখছে:</strong></p>
             <div class="senders-list">
@@ -402,7 +402,7 @@ def render_page(lang: str) -> str:
             if PART_TWO
             else """
             <div class="senders-list">
-              <span class="sender-pill">bKash</span><span class="sender-pill">Nagad</span><span class="sender-pill">Pathao Pay</span><span class="sender-pill">DBBL</span><span class="sender-pill">BRAC Bank</span><span class="sender-pill">City Bank</span><span class="sender-pill">Islami Bank</span><span class="sender-pill">EBL</span>
+              <span class="sender-pill">bKash</span><span class="sender-pill">Nagad</span><span class="sender-pill">Pathao Pay</span><span class="sender-pill">DBBL</span><span class="sender-pill">EBL</span><span class="sender-pill">City Bank and AMEX</span><span class="sender-pill">Al-Arafah</span><span class="sender-pill">Midland</span>
             </div>
             """
         )

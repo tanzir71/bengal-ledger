@@ -1,37 +1,83 @@
 # Bengal Ledger
 
-An offline Android ledger app built in Flutter that reads payment SMS messages on your phone and turns them into a reconciled financial record. Nothing leaves the phone: the release APK has no `INTERNET` permission.
+An Android app that turns the payment SMS already on a phone into a ledger.
+It is for people in countries where the SMS is the payment record. Nothing
+leaves the phone: the release build has no internet permission.
 
-## What it does (v2.0.0)
+Version 2.1.0. Flutter, Android 7 or newer, `bengalledger.offline.sms`.
 
-- **Offline by proof**: strips `INTERNET` and `ACCESS_NETWORK_STATE` in the release manifest, disables Android cloud backup and device transfer (`allowBackup="false"`), and keeps only `READ_SMS`, `USE_BIOMETRIC`, and the app's own dynamic receiver permission.
-- **Reads payment SMS accurately**: parses amounts in integer minor units (paisa, no floating point), fees, references, and printed balances across 8 Bangladesh providers (bKash, Nagad, Pathao Pay, DBBL, BRAC Bank, City Bank, Islami Bank, EBL) plus a general fallback reader. Skips OTPs, offers, and personal messages without storing them.
-- **Printed balances are truth**: checks every account's printed balances against entries, joins transfers between your own accounts so moving money never counts as spending, and flags any unexplained gap with guided resolution (spent, moved, pasted missing SMS, or left as not explained).
-- **Review queue**: asks plain questions when a message is ambiguous, with "Remember for next time" rules that can be inspected or deleted later.
-- **People and coming up**: tracks open dues (owed to you / you owe, including shop tabs), upcoming repeating bills and savings, and expected cash-on-delivery parcels.
-- **Reports, search, and statements**: reconciled Cash flow (with bridge chart and same-days-last-month comparison), Spending by group, multi-month Trend, plain-phrase Search (`pathao over 300`, `in november`, `cash`, `moved`), UTF-8 BOM CSV with formula-injection protection, and A4 Bangla PDF statements drawn natively through Android's `PdfDocument` + `StaticLayout`.
-- **Your data**: encrypted `.bledger` backups (Argon2id + AES-256-GCM + gzip) with atomic restore, biometric/device app lock, `FLAG_SECURE` when locked or hiding amounts, soft delete with Undo and Clear deleted (keeping message fingerprints so deleted SMS never return).
-- **English and Bangla, light and dark**: full Bangla localization with bundled static Anek Bangla and Anek Latin fonts (zero network font downloads).
+## What it reads
 
-## Tech stack
+| Country | State | Senders |
+|---|---|---|
+| Bangladesh | Tested | bKash, Nagad, Pathao Pay, DBBL, EBL, City Bank and AMEX, Al-Arafah, Midland |
+| India | Reads, and asks first | HDFC Bank, State Bank of India, Axis Bank |
+| Kenya | Reads, and asks first | M-PESA, Airtel Money, KCB, Equity Bank, Co-operative Bank |
+| Nigeria | Reads, and asks first | GTBank, Zenith Bank, Moniepoint, OPay |
+| South Africa | Reads, and asks first | FNB, Absa, Capitec |
+| Pakistan, the Philippines | Learning | none yet. You teach it a message |
 
-- Flutter 3.50.1 (Dart 3.14.0), single `ChangeNotifier` store (`LedgerStore`), pure-Dart parsing (`lib/parsing/`) and ledger (`lib/ledger/`) layers.
-- SQLite Schema 5 via `sqflite` (`sqflite_common_ffi` in tests), `flutter_sms_inbox: 1.0.4` behind one `InboxSource` interface, `cryptography` (Argon2id + AES-256-GCM), `local_auth`, `file_picker`, `share_plus`, `csv`, `intl`, `crypto`.
-- Native Kotlin channels in `MainActivity.kt` for Bangla PDF generation, `FLAG_SECURE`, proof inspection, and share intents.
+"Reads, and asks first" means the app asks "Is this right?" before it counts
+an entry, until three printed balances in a row agree with its own sum. A
+message it does not know can be taught once, by tapping the amount, the
+balance, the name and the reference.
 
-## Getting started
+Verification codes, offers and personal messages are never saved.
 
-```bash
+## What it does
+
+- **Checks every printed balance.** The balance a message prints is the truth
+  for its account. When the sum does not follow, the app shows the gap and
+  asks what happened. It never smooths it over.
+- **Knows your own money.** A move between your own accounts is not spending.
+  Both messages of a transfer become one entry.
+- **Holds what is not confirmed.** A message from a phone number, or one whose
+  balance does not follow, waits in Review and changes no total.
+- **Points out what is worth a look.** A charge higher than usual, the same
+  payment twice within ten minutes, a bill whose price changed. It drafts a
+  short note to the provider with the references and times.
+- **Works without SMS access.** Add an entry by hand, share a message from the
+  messages app, paste one, or bring in a CSV statement.
+- **Savings, credit and work.** Savings and money you owe are kept apart from
+  what you have. Entries can be marked personal or work.
+- **Reports.** Cash flow, spending, trend, the year, the balance on any date,
+  people and dues, what is coming up, search in plain words.
+- **Statements.** A PDF or a spreadsheet, made on the phone.
+- **Your data.** An encrypted backup file, a lock with the phone's own
+  fingerprint or PIN, hidden amounts, undo for every delete. English and
+  Bangla, light and dark.
+
+## Check it yourself
+
+Open Settings, then "What this app can do". The screen asks Android for the
+app's permissions and its signing certificate each time it opens, and shows
+them as Android reports them. The release build holds `READ_SMS`,
+`USE_BIOMETRIC` and the app's own receiver permission, and no others.
+Cloud backup and device transfer are switched off.
+
+## Build
+
+```text
 flutter pub get
-flutter run --dart-define=DEMO=true
+flutter run --dart-define=DEMO=true    the made-up demo month
+flutter test                           all tests
+pwsh tool/verify.ps1                   the gate: analyze, tests, release build, permissions
 ```
 
-Run the full verification gate (analyze, all unit/widget/golden tests, release APK build, `aapt dump permissions`, `zipalign -c -P 16 4`, fixture checks):
+The gate fails if the release APK holds any permission outside the three
+above. `flutter build appbundle --release` makes the bundle for Google Play.
 
-```powershell
-pwsh tool/verify.ps1
-```
+## Release
 
-## Release builds
+The release build signs with `android/key.properties` when that file exists.
+Without it the build is signed with the debug key and is for checks only. It
+is never published. The file and the keystore stay out of git.
 
-`android/app/build.gradle.kts` reads release signing credentials from `android/key.properties` when present, falling back to the debug key for local verification builds only. Keep `android/key.properties` and any release keystore out of version control.
+- `play/listing.md` holds the Play Store text and the answer for the
+  permissions form.
+- `docs/` is the landing page, built by `docs/build.py`. It loads nothing
+  from any other server.
+- `handover/` holds the product, architecture and design notes, the fixtures
+  the tests load, and `PROGRESS.md` with the state of the work.
+
+All names, numbers and messages in the tests and pictures are made up.

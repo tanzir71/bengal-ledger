@@ -44,6 +44,7 @@ class LedgerDatabase {
           );
         }
       },
+      onOpen: (db) => ensureLookupIndexes(db),
     );
     return LedgerDatabase._(db, dbPath, backupPath);
   }

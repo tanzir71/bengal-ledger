@@ -1,0 +1,843 @@
+// The way in, worked as a person works it: the whole app is on screen, the
+// buttons are tapped, and the inbox is read through the real pipeline into a
+// real database. Android's answers are played by the fakes in lib/platform.
+// The messages and the figures are handover/data/demo-month.json.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'package:bengal_ledger/app/ledger_store.dart';
+import 'package:bengal_ledger/data/inbox_sync.dart';
+import 'package:bengal_ledger/data/ledger_database.dart';
+import 'package:bengal_ledger/data/models.dart';
+import 'package:bengal_ledger/data/repositories.dart';
+import 'package:bengal_ledger/main.dart';
+import 'package:bengal_ledger/platform/inbox_source.dart';
+import 'package:bengal_ledger/platform/incoming_source.dart';
+import 'package:bengal_ledger/platform/proof_source.dart';
+import 'package:bengal_ledger/platform/sms_access.dart';
+import 'package:bengal_ledger/screens/add_entry_screen.dart';
+import 'package:bengal_ledger/screens/first_run_screen.dart';
+import 'package:bengal_ledger/screens/home_screen.dart';
+import 'package:bengal_ledger/screens/settings_screen.dart';
+import 'package:bengal_ledger/screens/sms_blocked_screen.dart';
+import 'package:bengal_ledger/screens/what_app_can_do_screen.dart';
+import 'package:bengal_ledger/screens/what_it_found_screen.dart';
+import 'package:bengal_ledger/screens/where_you_bank_screen.dart';
+
+Map<String, dynamic> _json(String path) =>
+    jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>;
+
+int _ms(String iso) => DateTime.parse(iso).millisecondsSinceEpoch;
+
+void _phone(WidgetTester tester) {
+  tester.view.physicalSize = const Size(412, 892);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+}
+
+/// The database answers in real time and the screen moves on the test's own
+/// clock, so the two take turns until [done] holds.
+Future<void> _until(WidgetTester tester, bool Function() done) async {
+  Future<void> turn() async {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 5)),
+    );
+    await tester.pump();
+  }
+
+  for (var i = 0; i < 1200 && !done(); i++) {
+    await turn();
+  }
+  for (var i = 0; i < 12; i++) {
+    await turn();
+  }
+  await tester.pumpAndSettle();
+  expect(done(), isTrue, reason: 'the app did not get there');
+}
+
+/// An inbox that answers only when the test lets it.
+class _HeldInbox implements InboxSource {
+  final InboxSource inner;
+  final Completer<void> gate = Completer<void>();
+  _HeldInbox(this.inner);
+
+  @override
+  Future<List<InboxSms>> fetchPage({
+    required int start,
+    required int count,
+  }) async {
+    await gate.future;
+    return inner.fetchPage(start: start, count: count);
+  }
+}
+
+void main() {
+  setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+  });
+
+  final demo = _json('handover/data/demo-month.json');
+  final expected = demo['expect'] as Map<String, dynamic>;
+  final balances = expected['balancesMinor'] as Map<String, dynamic>;
+  final nowMs = _ms(demo['now'] as String);
+
+  List<InboxSms> part(String key) => [
+        for (final m in (demo[key] as List).cast<Map<String, dynamic>>())
+          InboxSms(
+            sender: m['sender'] as String,
+            body: m['body'] as String,
+            receivedAtMs: _ms(m['at'] as String),
+          ),
+      ];
+  final payments = part('messages');
+  final unsure = part('leftInReview');
+  final noise = part('mustBeIgnored');
+  final inbox = [...payments, ...unsure, ...noise];
+
+  /// A phone on which the app has never been opened. The clock is the demo
+  /// month's, kept in the database as the app keeps it.
+  Future<LedgerStore> newPhone(
+    WidgetTester tester, {
+    required SmsAccess access,
+    InboxSource? source,
+  }) async {
+    final store = LedgerStore();
+    await tester.runAsync(() async {
+      final ldb = await LedgerDatabase.openInMemory();
+      await LedgerRepositories(ldb).settings.put('demo_now_ms', '$nowMs');
+      await store.init(
+        demo: false,
+        databaseOverride: ldb,
+        inboxSource: source ?? FakeInboxSource(inbox),
+        smsAccess: access,
+      );
+    });
+    addTearDown(() => tester.runAsync(store.disposeStore));
+    return store;
+  }
+
+  Future<void> open(
+    WidgetTester tester,
+    LedgerStore store, {
+    IncomingSource? incoming,
+    DateTime Function()? clock,
+  }) async {
+    await tester.pumpWidget(BengalLedgerApp(
+      store: store,
+      incoming: incoming ?? FakeIncomingSource(),
+      proofSource: FakeProofSource.demo,
+      clock: clock ?? DateTime.now,
+    ));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> tap(WidgetTester tester, String label) async {
+    await tester.tap(find.text(label));
+    await tester.pumpAndSettle();
+  }
+
+  /// 01, 24 and Android's question, as far as screen 03 with the inbox read.
+  Future<void> readTheInbox(WidgetTester tester, LedgerStore store) async {
+    await tap(tester, 'Read my payment messages');
+    expect(find.byType(WhereYouBankScreen), findsOneWidget);
+    await tester.tap(find.text('Continue'));
+    await _until(
+      tester,
+      () => !store.readingInbox && store.messages.isNotEmpty,
+    );
+    expect(find.byType(WhatItFoundScreen), findsOneWidget);
+  }
+
+  Future<void> away(WidgetTester tester) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+  }
+
+  Future<void> back(WidgetTester tester) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+  }
+
+  group('A new phone', () {
+    testWidgets('01, 24, Android asks once, 03 with the inbox read, Home',
+        (tester) async {
+      _phone(tester);
+      final access = FakeSmsAccess(
+        SmsAccessState.denied,
+        afterAsk: SmsAccessState.granted,
+      );
+      final store = await newPhone(tester, access: access);
+      expect(store.firstRunDone, isFalse);
+      await open(tester, store);
+
+      // 01. Nothing is asked of Android before the user asks for it.
+      expect(find.byType(FirstRunScreen), findsOneWidget);
+      expect(find.text('Your messages already keep your accounts'),
+          findsOneWidget);
+      expect(access.asked, 0);
+      expect(store.messages, isEmpty);
+
+      // 24 comes after 01 on first run.
+      await tap(tester, 'Read my payment messages');
+      expect(find.text('Which country are your accounts in?'), findsOneWidget);
+      expect(find.text('In Bangladesh'), findsOneWidget);
+      expect(access.asked, 0);
+
+      await tester.tap(find.text('Continue'));
+      await _until(
+        tester,
+        () => !store.readingInbox && store.messages.isNotEmpty,
+      );
+      expect(access.asked, 1);
+
+      // 03, with what the reading found.
+      expect(find.byType(WhatItFoundScreen), findsOneWidget);
+      expect(find.text('Read ${inbox.length} messages'), findsOneWidget);
+      final soFar = store.readingSoFar;
+      expect(soFar.readCount, inbox.length);
+      expect(soFar.ignoredCount + soFar.noticeCount, noise.length);
+      // Every payment message is either counted or waits with a question.
+      // The three that the fixture leaves in Review wait, and so does any
+      // other the app is not sure of: the fixture's `answers` are a person's,
+      // and on a first read nobody has given them yet.
+      // Two messages that tell of one move between the user's own accounts
+      // are one entry, so they are counted once in `bookedCount`.
+      final counted = soFar.bookedCount + soFar.joinedTransfers;
+      expect(counted + soFar.reviewCount, payments.length + unsure.length);
+      expect(soFar.reviewCount, greaterThanOrEqualTo(unsure.length));
+      expect(soFar.reviewCount,
+          lessThanOrEqualTo(unsure.length + (demo['answers'] as List).length));
+      expect(find.text('Payments'), findsOneWidget);
+      expect(find.text('$counted'), findsOneWidget);
+      expect(find.text('To check with you'), findsOneWidget);
+      expect(find.text('${soFar.reviewCount}'), findsOneWidget);
+      expect(find.text('Skipped'), findsOneWidget);
+      expect(find.text('${noise.length}'), findsOneWidget);
+      expect(find.text('These look like your accounts'), findsOneWidget);
+      for (final name in ['DBBL', 'bKash', 'Nagad']) {
+        expect(find.text(name), findsOneWidget);
+      }
+      // The printed balance is the truth for its account: each account
+      // stands at the balance its latest counted message prints. Every
+      // wallet message of the month is counted, so the wallets stand where
+      // the fixture says. The bank has messages that wait for an answer, so
+      // it stands at its latest counted one until they are answered.
+      int latestCounted(Account a) => store.messages
+          .lastWhere(
+            (m) => m.accountId == a.id && m.state == MessageState.booked,
+          )
+          .statedBalanceMinor!;
+      Account named(String name) =>
+          store.accounts.firstWhere((a) => a.name == name);
+      for (final name in ['DBBL', 'bKash', 'Nagad']) {
+        expect(
+          store.accountBalanceMinor(named(name)),
+          latestCounted(named(name)),
+          reason: name,
+        );
+      }
+      expect(store.accountBalanceMinor(named('bKash')), balances['bKash']);
+      expect(store.accountBalanceMinor(named('Nagad')), balances['Nagad']);
+      expect(
+        find.textContaining('Account ending 1234, balance from '),
+        findsOneWidget,
+      );
+      expect(find.text('Wallet, balance from today, 9:12 am'), findsOneWidget);
+      expect(find.text('Wallet, balance from 16 Dec'), findsOneWidget);
+
+      // The first run is not over until the user says so.
+      expect(store.firstRunDone, isFalse);
+
+      // Cash has no messages, so it is told once.
+      final cash = balances['Cash'] as int;
+      await tester.enterText(
+        find.byType(EditableText),
+        '${cash ~/ 100}.${(cash % 100).toString().padLeft(2, '0')}',
+      );
+      await tester.pump();
+      await tester.tap(find.text('Open my ledger'));
+      await _until(tester, () => store.firstRunDone);
+
+      expect(find.byType(HomeScreen), findsOneWidget);
+      // Cash stands at what was typed, from now on.
+      expect(store.accountBalanceMinor(named('Cash')), cash);
+      expect(
+        store.totalBalanceMinor,
+        latestCounted(named('DBBL')) +
+            (balances['bKash'] as int) +
+            (balances['Nagad'] as int) +
+            cash,
+      );
+      expect(store.reviewItems.length, soFar.reviewCount + soFar.questionCount);
+      final kept = await tester.runAsync(
+        () => store.repos!.settings.get('first_run_done'),
+      );
+      expect(kept, '1');
+    });
+
+    testWidgets('while it reads, 03 shows the count and no spinner, and the '
+        'ledger cannot be opened yet', (tester) async {
+      _phone(tester);
+      final held = _HeldInbox(FakeInboxSource(inbox));
+      final store = await newPhone(
+        tester,
+        access: FakeSmsAccess(SmsAccessState.granted),
+        source: held,
+      );
+      await open(tester, store);
+      await tap(tester, 'Read my payment messages');
+      await tester.tap(find.text('Continue'));
+      await _until(tester, () => store.readingInbox);
+
+      expect(find.byType(WhatItFoundScreen), findsOneWidget);
+      expect(find.text('Read 0 messages'), findsOneWidget);
+      expect(find.text('Payments'), findsOneWidget);
+      expect(find.text('These look like your accounts'), findsNothing);
+      expect(find.text('Cash on you now'), findsNothing);
+      expect(
+        find.byWidgetPredicate(
+          (w) => w.runtimeType.toString().contains('ProgressIndicator'),
+        ),
+        findsNothing,
+      );
+      await tester.tap(find.text('Open my ledger'));
+      await tester.pump();
+      expect(store.firstRunDone, isFalse);
+
+      held.gate.complete();
+      await _until(
+        tester,
+        () => !store.readingInbox && store.messages.isNotEmpty,
+      );
+      expect(find.text('Read ${inbox.length} messages'), findsOneWidget);
+      expect(find.text('Cash on you now'), findsOneWidget);
+    });
+
+    testWidgets('"Start with cash only" skips SMS and opens an empty ledger',
+        (tester) async {
+      _phone(tester);
+      final access = FakeSmsAccess(SmsAccessState.denied);
+      final store = await newPhone(tester, access: access);
+      await open(tester, store);
+
+      await tap(tester, 'Start with cash only');
+      expect(find.byType(WhereYouBankScreen), findsOneWidget);
+      await tester.tap(find.text('Continue'));
+      await _until(tester, () => store.firstRunDone);
+
+      expect(access.asked, 0);
+      expect(store.messages, isEmpty);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.text('Nothing yet. Add your first entry'), findsOneWidget);
+    });
+
+    testWidgets('a plain "no" from Android goes back to 01, where both ways '
+        'are still open', (tester) async {
+      _phone(tester);
+      final access = FakeSmsAccess(SmsAccessState.denied);
+      final store = await newPhone(tester, access: access);
+      await open(tester, store);
+
+      await tap(tester, 'Read my payment messages');
+      await tester.tap(find.text('Continue'));
+      await _until(tester, () => access.asked == 1);
+
+      expect(find.byType(FirstRunScreen), findsOneWidget);
+      expect(find.byType(SmsBlockedScreen), findsNothing);
+      expect(store.firstRunDone, isFalse);
+      expect(store.messages, isEmpty);
+    });
+
+    testWidgets('the language switch on 01 turns the screen to Bangla',
+        (tester) async {
+      _phone(tester);
+      final store = await newPhone(
+        tester,
+        access: FakeSmsAccess(SmsAccessState.denied),
+      );
+      await open(tester, store);
+      await tester.tap(find.text('বাংলা'));
+      await _until(tester, () => store.lang == 'bn');
+      expect(find.text('Your messages already keep your accounts'),
+          findsNothing);
+      expect(find.text(store.strings.t('first_run_title')), findsOneWidget);
+      expect(find.text('English'), findsOneWidget);
+    });
+
+    testWidgets('the "Sends" fact on 01 opens screen 28', (tester) async {
+      _phone(tester);
+      final store = await newPhone(
+        tester,
+        access: FakeSmsAccess(SmsAccessState.denied),
+      );
+      await open(tester, store);
+      await tap(tester, 'Nothing. The app has no internet permission');
+      expect(find.byType(WhatAppCanDoScreen), findsOneWidget);
+    });
+  });
+
+  group('Screen 02, when Android refuses SMS for good', () {
+    testWidgets('three steps, the settings button, and a check on return',
+        (tester) async {
+      _phone(tester);
+      final access = FakeSmsAccess(SmsAccessState.blockedForGood);
+      final store = await newPhone(tester, access: access);
+      await open(tester, store);
+
+      await tap(tester, 'Read my payment messages');
+      await tester.tap(find.text('Continue'));
+      await _until(tester, () => access.asked == 1);
+      expect(find.byType(SmsBlockedScreen), findsOneWidget);
+      expect(find.text('Android is holding back SMS access'), findsOneWidget);
+
+      // The same three other ways in, under the steps.
+      await tester.scrollUntilVisible(
+        find.text('Share from your messages app'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Paste a message'), findsOneWidget);
+      expect(find.text('Bring in a statement'), findsOneWidget);
+      expect(find.text('Share from your messages app'), findsOneWidget);
+
+      await tester.tap(find.text('Open app settings').last);
+      await tester.pump();
+      expect(access.openedSettings, 1);
+
+      // Back from the settings page with nothing changed: it asks, is
+      // refused, and stays.
+      await away(tester);
+      await back(tester);
+      await _until(tester, () => access.asked == 2);
+      expect(find.byType(SmsBlockedScreen), findsOneWidget);
+      expect(store.messages, isEmpty);
+
+      // Back again after "Allow restricted settings": Android asks one more
+      // time, the user allows it, and the inbox is read.
+      access.afterAsk = SmsAccessState.granted;
+      await away(tester);
+      await back(tester);
+      await _until(
+        tester,
+        () => !store.readingInbox && store.messages.isNotEmpty,
+      );
+      expect(access.asked, 3);
+      expect(find.byType(WhatItFoundScreen), findsOneWidget);
+      expect(find.text('Read ${inbox.length} messages'), findsOneWidget);
+    });
+
+    testWidgets('"Start with cash only" on 02 opens the ledger',
+        (tester) async {
+      _phone(tester);
+      final access = FakeSmsAccess(SmsAccessState.blockedForGood);
+      final store = await newPhone(tester, access: access);
+      await open(tester, store);
+      await tap(tester, 'Read my payment messages');
+      await tester.tap(find.text('Continue'));
+      await _until(tester, () => access.asked == 1);
+
+      await tester.tap(find.text('Start with cash only'));
+      await _until(tester, () => store.firstRunDone);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(store.messages, isEmpty);
+    });
+
+    testWidgets('a message pasted on 02 starts the ledger', (tester) async {
+      _phone(tester);
+      final access = FakeSmsAccess(SmsAccessState.blockedForGood);
+      final store = await newPhone(tester, access: access);
+      await open(tester, store);
+      await tap(tester, 'Read my payment messages');
+      await tester.tap(find.text('Continue'));
+      await _until(tester, () => access.asked == 1);
+
+      await tester.scrollUntilVisible(
+        find.text('Paste a message'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tap(tester, 'Paste a message');
+      // The last payment of the demo month: money out, with its own time.
+      final last = payments.last;
+      await tester.enterText(find.byType(EditableText), last.body);
+      await tester.tap(find.text('Read it'));
+      await _until(tester, () => store.firstRunDone);
+
+      expect(store.messages.single.origin, MessageOrigin.pasted);
+      expect(store.messages.single.body, last.body);
+      expect(find.byType(HomeScreen), findsOneWidget);
+    });
+  });
+
+  group('Accounts found on 03', () {
+    testWidgets('money that moved to or from an unticked account stays, under '
+        'that account\'s plain name', (tester) async {
+      _phone(tester);
+      final store = await newPhone(
+        tester,
+        access: FakeSmsAccess(SmsAccessState.granted),
+        source: FakeInboxSource(inbox),
+      );
+      await open(tester, store);
+      await readTheInbox(tester, store);
+
+      final dbbl = store.accounts.firstWhere((a) => a.name == 'DBBL');
+      final bkash = store.accounts.firstWhere((a) => a.name == 'bKash');
+      // The month moves money from the bank into the wallet.
+      final moved = store.entries
+          .where((e) =>
+              e.kind == EntryKind.move &&
+              e.accountId == dbbl.id &&
+              e.toAccountId == bkash.id)
+          .toList();
+      expect(moved, isNotEmpty);
+      final total = moved.fold<int>(0, (sum, e) => sum + e.amountMinor);
+
+      final tick = find.byWidgetPredicate(
+        (w) =>
+            w is Semantics &&
+            w.properties.label == 'DBBL' &&
+            w.properties.checked == true,
+      );
+      expect(tick, findsOneWidget);
+      await tester.tap(tick);
+      await tester.pump();
+      await tester.tap(find.text('Open my ledger'));
+      await _until(tester, () => store.firstRunDone);
+
+      // The same entries are now money that came into the wallet, from a
+      // bank that is named as any other sender is.
+      final after = [
+        for (final m in moved) store.entries.firstWhere((e) => e.id == m.id),
+      ];
+      for (final e in after) {
+        expect(e.kind, EntryKind.income);
+        expect(e.accountId, bkash.id);
+        expect(e.toAccountId, isNull);
+        expect(e.party, 'DBBL');
+        expect(store.partyLabel(e.party), 'DBBL');
+      }
+      expect(after.fold<int>(0, (sum, e) => sum + e.amountMinor), total);
+      expect(
+        store.entries.where(
+          (e) => e.accountId == dbbl.id || e.toAccountId == dbbl.id,
+        ),
+        isEmpty,
+      );
+    });
+
+    testWidgets('an unticked account is not counted, and its later messages '
+        'are not kept', (tester) async {
+      _phone(tester);
+      final source = FakeInboxSource(inbox);
+      final store = await newPhone(
+        tester,
+        access: FakeSmsAccess(SmsAccessState.granted),
+        source: source,
+      );
+      await open(tester, store);
+      await readTheInbox(tester, store);
+
+      final nagad = store.accounts.firstWhere((a) => a.name == 'Nagad');
+      final nagadMessages = payments.where((m) => m.sender == 'Nagad').length;
+      expect(nagadMessages, greaterThan(0));
+      expect(
+        store.entries.where((e) => e.accountId == nagad.id).length,
+        greaterThan(0),
+      );
+
+      // The tick at the left of the row.
+      final tick = find.byWidgetPredicate(
+        (w) =>
+            w is Semantics &&
+            w.properties.label == 'Nagad' &&
+            w.properties.checked == true,
+      );
+      expect(tick, findsOneWidget);
+      await tester.tap(tick);
+      await tester.pump();
+      expect(tick, findsNothing);
+      await tester.tap(find.text('Open my ledger'));
+      await _until(tester, () => store.firstRunDone);
+
+      final after = store.accounts.firstWhere((a) => a.id == nagad.id);
+      expect(after.state, AccountState.notMine);
+      expect(
+        store.entries.where(
+          (e) => e.accountId == nagad.id || e.toAccountId == nagad.id,
+        ),
+        isEmpty,
+      );
+      expect(
+        store.messages
+            .where((m) => m.accountId == nagad.id)
+            .map((m) => m.state)
+            .toSet(),
+        {MessageState.notCounted},
+      );
+      // The total is what is left: the bank at its latest counted balance,
+      // the other wallet at the fixture's, and the cash that the month's ATM
+      // withdrawal (5,000.00 on 12 Dec) and cash out (3,000.00 on 4 Dec)
+      // put in hand. No cash was typed.
+      final dbbl = store.accounts.firstWhere((a) => a.name == 'DBBL');
+      final dbblCounted = store.messages
+          .lastWhere(
+            (m) => m.accountId == dbbl.id && m.state == MessageState.booked,
+          )
+          .statedBalanceMinor!;
+      expect(
+        store.totalBalanceMinor,
+        dbblCounted + (balances['bKash'] as int) + 500000 + 300000,
+      );
+      expect(find.text('Nagad'), findsNothing);
+
+      // A later message of that account is read and not kept.
+      final stored = store.messages.length;
+      final entries = store.entries.length;
+      source.add(InboxSms(
+        sender: 'Nagad',
+        body: 'Payment Successful.\nAmount: Tk 120.00\nMerchant: MEENA BAZAR\n'
+            'TxnID: 74ZZZZ09\nBalance: Tk 4,670.00\n23/12/2026 10:00',
+        receivedAtMs: nowMs + 60 * 60 * 1000,
+      ));
+      SyncReport? report;
+      await tester.runAsync(() async => report = await store.readInbox());
+      await tester.pumpAndSettle();
+      expect(report!.readCount, 1);
+      expect(report!.ignoredCount, 1);
+      expect(store.messages.length, stored);
+      expect(store.entries.length, entries);
+    });
+
+    testWidgets('a tap on the name renames the account', (tester) async {
+      _phone(tester);
+      final store = await newPhone(
+        tester,
+        access: FakeSmsAccess(SmsAccessState.granted),
+      );
+      await open(tester, store);
+      await readTheInbox(tester, store);
+
+      await tap(tester, 'DBBL');
+      expect(find.text('Rename'), findsOneWidget);
+      await tester.enterText(find.byType(EditableText).last, 'Salary account');
+      await tap(tester, 'Save');
+      expect(find.text('Salary account'), findsOneWidget);
+      expect(find.text('DBBL'), findsNothing);
+
+      await tester.tap(find.text('Open my ledger'));
+      await _until(tester, () => store.firstRunDone);
+      expect(
+        store.accounts.where((a) => a.name == 'Salary account').length,
+        1,
+      );
+    });
+  });
+
+  group('After the first run', () {
+    /// A ledger that has been through the first run with its inbox read.
+    Future<(LedgerStore, FakeInboxSource)> ledger(
+      WidgetTester tester, {
+      IncomingSource? incoming,
+      DateTime Function()? clock,
+    }) async {
+      final source = FakeInboxSource(inbox);
+      final store = await newPhone(
+        tester,
+        access: FakeSmsAccess(SmsAccessState.granted),
+        source: source,
+      );
+      await tester.runAsync(() async {
+        await store.readInbox();
+        await store.finishFirstRun();
+      });
+      await open(tester, store, incoming: incoming, clock: clock);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      return (store, source);
+    }
+
+    InboxSms later(int minutes) => InboxSms(
+          sender: 'bKash',
+          body: 'Payment Tk 100.00 to CHALDAL successful. Fee Tk 0.00. '
+              'Balance Tk 4,302.30. TrxID DLN7QR11ST at 22/12/2026 10:00',
+          receivedAtMs: nowMs + minutes * 60 * 1000,
+        );
+
+    testWidgets('a ledger that is already there opens on Home, and the inbox '
+        'is read on open', (tester) async {
+      _phone(tester);
+      final source = FakeInboxSource(inbox);
+      final store = await newPhone(
+        tester,
+        access: FakeSmsAccess(SmsAccessState.granted),
+        source: source,
+      );
+      await tester.runAsync(() async {
+        await store.readInbox();
+        await store.finishFirstRun();
+      });
+      final stored = store.messages.length;
+      source.add(later(30));
+
+      await tester.pumpWidget(BengalLedgerApp(
+        store: store,
+        incoming: FakeIncomingSource(),
+      ));
+      await _until(tester, () => store.messages.length == stored + 1);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byType(FirstRunScreen), findsNothing);
+      // 4,402.30 less 100.00, as the message prints.
+      final bkash = store.accounts.firstWhere((a) => a.name == 'bKash');
+      expect(store.accountBalanceMinor(bkash), 430230);
+    });
+
+    testWidgets('coming back to the app reads what arrived meanwhile',
+        (tester) async {
+      _phone(tester);
+      final (store, source) = await ledger(tester);
+      final stored = store.messages.length;
+
+      source.add(later(30));
+      await away(tester);
+      await back(tester);
+      await _until(tester, () => store.messages.length == stored + 1);
+      final bkash = store.accounts.firstWhere((a) => a.name == 'bKash');
+      expect(store.accountBalanceMinor(bkash), 430230);
+    });
+
+    testWidgets('pulling Home down reads new messages', (tester) async {
+      _phone(tester);
+      final (store, source) = await ledger(tester);
+      final stored = store.messages.length;
+
+      source.add(later(30));
+      await tester.drag(
+        find.byType(Scrollable).first,
+        const Offset(0, 320),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await _until(tester, () => store.messages.length == stored + 1);
+    });
+
+    testWidgets('the lock asks again after one minute away, over any screen',
+        (tester) async {
+      _phone(tester);
+      var now = DateTime(2026, 12, 22, 9, 30);
+      final (store, _) = await ledger(tester, clock: () => now);
+      await tester.runAsync(() => store.setAppLock(true));
+      await tester.pumpAndSettle();
+      expect(store.locked, isFalse);
+
+      // A screen opened over Home must be covered too.
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsScreen), findsOneWidget);
+
+      await away(tester);
+      now = now.add(const Duration(seconds: 59));
+      await back(tester);
+      await tester.pumpAndSettle();
+      expect(store.locked, isFalse);
+
+      await away(tester);
+      now = now.add(const Duration(seconds: 60));
+      await back(tester);
+      await _until(tester, () => store.locked);
+      expect(find.text('Unlock'), findsOneWidget);
+      expect(find.byType(SettingsScreen).hitTestable(), findsNothing);
+      expect(find.byType(HomeScreen).hitTestable(), findsNothing);
+
+      // Unlocked, the screen that was open is there again.
+      await tester.runAsync(store.unlockApp);
+      await _until(tester, () => !store.locked && !store.readingInbox);
+      expect(find.text('Unlock'), findsNothing);
+      expect(find.byType(SettingsScreen).hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('with the lock off, a long time away asks for nothing',
+        (tester) async {
+      _phone(tester);
+      var now = DateTime(2026, 12, 22, 9, 30);
+      final (store, _) = await ledger(tester, clock: () => now);
+      await away(tester);
+      now = now.add(const Duration(hours: 5));
+      await back(tester);
+      await tester.pumpAndSettle();
+      expect(store.locked, isFalse);
+      expect(find.text('Unlock'), findsNothing);
+    });
+
+    testWidgets('text shared from the messages app is read as a message',
+        (tester) async {
+      _phone(tester);
+      final incoming = FakeIncomingSource();
+      final (store, _) = await ledger(tester, incoming: incoming);
+      final stored = store.messages.length;
+
+      // Shared while the app was away: money out, which the balance follows.
+      incoming.sharedText = later(30).body;
+      await away(tester);
+      await back(tester);
+      await _until(tester, () => store.messages.length == stored + 1);
+
+      final shared = store.messages.last;
+      expect(shared.origin, MessageOrigin.shared);
+      expect(shared.state, MessageState.booked);
+      expect(find.text('Added to your ledger'), findsOneWidget);
+      expect(incoming.sharedText, isNull);
+      final bkash = store.accounts.firstWhere((a) => a.name == 'bKash');
+      expect(store.accountBalanceMinor(bkash), 430230);
+    });
+
+    testWidgets('shared text that is not a payment adds nothing and says so',
+        (tester) async {
+      _phone(tester);
+      final incoming = FakeIncomingSource();
+      final (store, _) = await ledger(tester, incoming: incoming);
+      final stored = store.messages.length;
+      final entries = store.entries.length;
+
+      incoming.sharedText = noise.first.body;
+      await away(tester);
+      await back(tester);
+      await _until(tester, () => incoming.sharedText == null);
+      await tester.pumpAndSettle();
+      expect(store.messages.length, stored);
+      expect(store.entries.length, entries);
+      expect(
+        find.text('That does not read as a payment message. Nothing was added'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('the "Add an entry" shortcut opens screen 10', (tester) async {
+      _phone(tester);
+      final source = FakeInboxSource(inbox);
+      final store = await newPhone(
+        tester,
+        access: FakeSmsAccess(SmsAccessState.granted),
+        source: source,
+      );
+      await tester.runAsync(() async {
+        await store.readInbox();
+        await store.finishFirstRun();
+      });
+      await tester.pumpWidget(BengalLedgerApp(
+        store: store,
+        incoming: FakeIncomingSource(shortcut: 'add_entry'),
+      ));
+      await _until(
+        tester,
+        () => find.byType(AddEntryScreen).evaluate().isNotEmpty,
+      );
+      expect(find.byType(AddEntryScreen), findsOneWidget);
+    });
+  });
+}

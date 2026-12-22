@@ -25,6 +25,12 @@ class LearningCountryPack extends CountryPack {
   final String summary;
   @override
   final List<String> leftOut;
+  @override
+  final String moneyName;
+  @override
+  final String moneyNameBn;
+  @override
+  final String countryBn;
 
   LearningCountryPack({
     required this.id,
@@ -36,6 +42,9 @@ class LearningCountryPack extends CountryPack {
     required this.yearStartsMonth,
     required this.summary,
     required this.leftOut,
+    required this.moneyName,
+    required this.moneyNameBn,
+    required this.countryBn,
   });
 
   @override
@@ -74,6 +83,9 @@ class PackRegistry {
     leftOut: const [
       'Payments made inside a bank or wallet app may send a notification and no SMS.',
     ],
+    moneyName: 'rupees',
+    moneyNameBn: 'রুপি',
+    countryBn: 'পাকিস্তান',
   );
 
   static final CountryPack philippines = LearningCountryPack(
@@ -89,6 +101,9 @@ class PackRegistry {
       'GCash sends no SMS for money you send. Money you receive still has one.',
       'A message in the GCash thread may not be from GCash. The app checks the balance, not the sender.',
     ],
+    moneyName: 'pesos',
+    moneyNameBn: 'পেসো',
+    countryBn: 'ফিলিপাইন',
   );
 
   /// All 7 countries sorted A to Z by country name.
