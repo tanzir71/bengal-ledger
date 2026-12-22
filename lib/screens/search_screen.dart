@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import '../database_helper.dart';
 import '../models/transaction.dart';
 import '../widgets/transaction_card.dart';
-import 'cod_entry_screen.dart';
 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
@@ -64,17 +63,6 @@ class _SearchScreenState extends State<SearchScreen> {
                       ],
                     ),
                   ),
-                ListTile(
-                  leading: const Icon(Icons.edit),
-                  title: const Text('Edit'),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => CodEntryScreen(transaction: tx)),
-                    ).then((_) => _performSearch(_searchController.text));
-                  },
-                ),
                 ListTile(
                   leading: const Icon(Icons.delete, color: Colors.red),
                   title: const Text('Delete', style: TextStyle(color: Colors.red)),

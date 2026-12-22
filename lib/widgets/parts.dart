@@ -97,6 +97,7 @@ class LedgerButton extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: Center(
               widthFactor: expand ? null : 1,
+              heightFactor: 1,
               child: Text(
                 label,
                 textAlign: TextAlign.center,
@@ -145,6 +146,7 @@ class LedgerChip extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Center(
               widthFactor: 1,
+              heightFactor: 1,
               child: Text(
                 label,
                 style: LedgerTokens.smallStrong(selected ? p.onInk : p.ink),
@@ -344,6 +346,7 @@ class RangeSelector extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   child: Center(
                     widthFactor: 1,
+                    heightFactor: 1,
                     child: Text(
                       labels[i],
                       style: i == index
