@@ -1,0 +1,270 @@
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import '../data/inbox_sync.dart';
+import '../data/ledger_database.dart';
+import '../data/models.dart';
+import '../data/repositories.dart';
+import '../ledger/totals.dart';
+import '../parsing/models.dart';
+import '../parsing/packs/packs.dart';
+import 'strings.dart';
+
+const bool kDemoMode = bool.fromEnvironment('DEMO', defaultValue: false);
+
+/// Single ChangeNotifier store for the entire app (per 03-architecture.md).
+class LedgerStore extends ChangeNotifier {
+  LedgerDatabase? _ldb;
+  LedgerRepositories? _repos;
+
+  bool _ready = false;
+  bool _isDemo = false;
+  DateTime _now = DateTime.now();
+  String _lang = 'en';
+  bool _hideAmounts = false;
+  String _purseFilter = 'all'; // 'all' | 'personal' | 'work'
+  CountryPack _primaryPack = PackRegistry.bangladesh;
+  List<CountryPack> _activePacks = [PackRegistry.bangladesh];
+
+  List<Account> _accounts = const [];
+  List<LedgerEntry> _entries = const [];
+  List<LedgerMessage> _messages = const [];
+  List<LedgerMessage> _reviewMessages = const [];
+  List<Person> _people = const [];
+  List<Plan> _plans = const [];
+  List<BalanceCheck> _checks = const [];
+  List<LedgerRule> _rules = const [];
+  List<LedgerQuestion> _questions = const [];
+  Map<int, Set<int>> _entryIdsByMessage = const {};
+  Map<int, List<LedgerMessage>> _messagesByEntry = const {};
+
+  bool get ready => _ready;
+  bool get isDemo => _isDemo;
+  DateTime get now => _now;
+  String get lang => _lang;
+  AppStrings get strings => AppStrings(_lang);
+  bool get hideAmounts => _hideAmounts;
+  String get purseFilter => _purseFilter;
+  CountryPack get primaryPack => _primaryPack;
+  List<CountryPack> get activePacks => _activePacks;
+  LedgerRepositories? get repos => _repos;
+
+  List<Account> get accounts => _accounts;
+  List<LedgerEntry> get entries => _entries;
+  List<LedgerMessage> get messages => _messages;
+  List<LedgerMessage> get reviewMessages => _reviewMessages;
+  List<Person> get people => _people;
+  List<Plan> get plans => _plans;
+  List<BalanceCheck> get checks => _checks;
+  List<LedgerRule> get rules => _rules;
+  List<LedgerQuestion> get questions => _questions;
+
+  Future<void> init({
+    bool demo = kDemoMode,
+    String? demoJsonOverride,
+    LedgerDatabase? databaseOverride,
+  }) async {
+    _isDemo = demo;
+    if (databaseOverride != null) {
+      _ldb = databaseOverride;
+    } else if (demo) {
+      _ldb = await LedgerDatabase.openInMemory();
+    } else {
+      _ldb = await LedgerDatabase.openDefault();
+    }
+    _repos = LedgerRepositories(_ldb!);
+
+    if (demo) {
+      final rawJson = demoJsonOverride ??
+          await rootBundle.loadString('handover/data/demo-month.json');
+      final map = jsonDecode(rawJson) as Map<String, dynamic>;
+      await DemoMonthLoader.loadFromJson(_repos!, map);
+      _now = DateTime.parse(map['now'] as String);
+    }
+
+    await reload();
+    _ready = true;
+    notifyListeners();
+  }
+
+  Future<void> reload() async {
+    final r = _repos;
+    if (r == null) return;
+
+    final savedLang = await r.settings.get('language');
+    if (savedLang == 'en' || savedLang == 'bn') {
+      _lang = savedLang!;
+    }
+    final savedPack = await r.settings.get('primary_pack');
+    if (savedPack != null && savedPack.isNotEmpty) {
+      _primaryPack = PackRegistry.byId(savedPack);
+    }
+    final savedActive = await r.settings.get('active_packs');
+    if (savedActive != null && savedActive.isNotEmpty) {
+      _activePacks = savedActive
+          .split(',')
+          .where((e) => e.trim().isNotEmpty)
+          .map(PackRegistry.byId)
+          .toList();
+      if (!_activePacks.any((p) => p.id == _primaryPack.id)) {
+        _activePacks.insert(0, _primaryPack);
+      }
+    } else {
+      _activePacks = [_primaryPack];
+    }
+
+    final demoNowStr = await r.settings.get('demo_now_ms');
+    if (demoNowStr != null) {
+      final ms = int.tryParse(demoNowStr);
+      if (ms != null) {
+        _now = DateTime.fromMillisecondsSinceEpoch(ms);
+      }
+    }
+
+    _hideAmounts = (await r.settings.get('hide_amounts')) == '1';
+
+    _accounts = await r.accounts.listAll();
+    _entries = await r.entries.listActive();
+    final msgRows = await r.ldb.db.query('messages', orderBy: 'received_at ASC, id ASC');
+    _messages = msgRows.map(LedgerMessage.fromMap).toList();
+    _reviewMessages = _messages.where((m) => m.state == MessageState.review).toList();
+    _people = await r.people.listAll();
+    _plans = await r.plans.listAll();
+    final checkRows = await r.ldb.db.query('checks', orderBy: 'id ASC');
+    _checks = checkRows.map(BalanceCheck.fromMap).toList();
+    _rules = await r.rules.listAll();
+    _questions = await r.questions.listOpen();
+
+    final linkRows = await r.ldb.db.query('entry_messages');
+    final byMsg = <int, Set<int>>{};
+    final msgById = {for (final m in _messages) m.id!: m};
+    final byEntry = <int, List<LedgerMessage>>{};
+    for (final row in linkRows) {
+      final mid = row['message_id'] as int;
+      final eid = row['entry_id'] as int;
+      byMsg.putIfAbsent(mid, () => <int>{}).add(eid);
+      final m = msgById[mid];
+      if (m != null) {
+        byEntry.putIfAbsent(eid, () => <LedgerMessage>[]).add(m);
+      }
+    }
+    _entryIdsByMessage = byMsg;
+    _messagesByEntry = byEntry;
+
+    notifyListeners();
+  }
+
+  List<LedgerMessage> messagesForEntry(int entryId) =>
+      _messagesByEntry[entryId] ?? const [];
+
+  Map<int, Set<int>> get entryIdsByMessage => _entryIdsByMessage;
+
+  Future<void> setLanguage(String langCode) async {
+    _lang = langCode == 'bn' ? 'bn' : 'en';
+    await _repos?.settings.put('language', _lang);
+    notifyListeners();
+  }
+
+  Future<void> toggleHideAmounts() async {
+    _hideAmounts = !_hideAmounts;
+    await _repos?.settings.put('hide_amounts', _hideAmounts ? '1' : '0');
+    notifyListeners();
+  }
+
+  void setPurseFilter(String purse) {
+    _purseFilter = purse;
+    notifyListeners();
+  }
+
+  Future<void> setPrimaryPack(CountryPack pack) async {
+    _primaryPack = pack;
+    if (!_activePacks.any((p) => p.id == pack.id)) {
+      _activePacks = [pack, ..._activePacks];
+    }
+    await _repos?.settings.put('primary_pack', pack.id);
+    await _repos?.settings.put('selected_country', '${pack.country} (${pack.currency})');
+    await _repos?.settings.put('active_packs', _activePacks.map((p) => p.id).join(','));
+    notifyListeners();
+  }
+
+  bool get hasWorkItems =>
+      _accounts.any((a) => a.purse == Purse.work) ||
+      _entries.any((e) => e.purse == Purse.work);
+
+  List<LedgerEntry> get filteredEntries {
+    if (_purseFilter == 'all') return _entries;
+    return _entries.where((e) => e.purse == _purseFilter).toList();
+  }
+
+  List<Account> get activeAccounts =>
+      _accounts.where((a) => a.state == AccountState.active).toList();
+
+  int accountBalanceMinor(Account account, {int? asOfMs}) {
+    final info = AccountInfo(
+      id: account.id!,
+      name: account.name,
+      type: account.type,
+      currency: account.currency,
+      state: account.state,
+      openingMinor: account.openingMinor,
+      openingAtMs: account.openingAt,
+      purse: account.purse,
+      balanceStepMinor: account.balanceStepMinor,
+    );
+    final entryRecs = _entries
+        .map((e) => EntryRecord(
+              id: e.id!,
+              kind: e.kind,
+              amountMinor: e.amountMinor,
+              feeMinor: e.feeMinor,
+              currency: e.currency,
+              accountId: e.accountId,
+              toAccountId: e.toAccountId,
+              personId: e.personId,
+              party: e.party,
+              category: e.category,
+              occurredAtMs: e.occurredAt,
+              reference: e.reference,
+              source: e.source,
+              purse: e.purse,
+            ))
+        .toList();
+    final msgRecs = _messages
+        .where((m) => m.accountId == account.id && m.statedBalanceMinor != null)
+        .map((m) => BalanceMessageRecord(
+              id: m.id!,
+              accountId: m.accountId!,
+              receivedAtMs: m.receivedAt,
+              statedBalanceMinor: m.statedBalanceMinor!,
+              state: m.state,
+            ))
+        .toList();
+    return computeAccountBalance(
+      account: info,
+      entries: entryRecs,
+      printedMessages: msgRecs,
+      asOfMs: asOfMs,
+      entryIdsByMessage: _entryIdsByMessage,
+    );
+  }
+
+  int get totalBalanceMinor {
+    int sum = 0;
+    for (final a in activeAccounts) {
+      if (a.currency != _primaryPack.currency) continue;
+      if (_purseFilter != 'all' && a.purse != _purseFilter) continue;
+      if (a.type == AccountType.bank ||
+          a.type == AccountType.wallet ||
+          a.type == AccountType.cash) {
+        sum += accountBalanceMinor(a);
+      }
+    }
+    return sum;
+  }
+
+  Future<void> disposeStore() async {
+    await _ldb?.close();
+    _ldb = null;
+    _repos = null;
+  }
+}
