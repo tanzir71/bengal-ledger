@@ -38,6 +38,7 @@ class LedgerStore extends ChangeNotifier {
   List<LedgerEntry> _deletedEntries = const [];
   List<LedgerMessage> _messages = const [];
   List<LedgerMessage> _reviewMessages = const [];
+  List<LedgerMessage> _notConfirmedMessages = const [];
   List<Person> _people = const [];
   List<Plan> _plans = const [];
   List<BalanceCheck> _checks = const [];
@@ -67,6 +68,7 @@ class LedgerStore extends ChangeNotifier {
   List<LedgerEntry> get deletedEntries => _deletedEntries;
   List<LedgerMessage> get messages => _messages;
   List<LedgerMessage> get reviewMessages => _reviewMessages;
+  List<LedgerMessage> get notConfirmedMessages => _notConfirmedMessages;
   List<Person> get people => _people;
   List<Plan> get plans => _plans;
   List<BalanceCheck> get checks => _checks;
@@ -169,6 +171,8 @@ class LedgerStore extends ChangeNotifier {
     final msgRows = await r.ldb.db.query('messages', orderBy: 'received_at ASC, id ASC');
     _messages = msgRows.map(LedgerMessage.fromMap).toList();
     _reviewMessages = _messages.where((m) => m.state == MessageState.review).toList();
+    _notConfirmedMessages =
+        _messages.where((m) => m.state == MessageState.notConfirmed).toList();
     _people = await r.people.listAll();
     _plans = await r.plans.listAll();
     final checkRows = await r.ldb.db.query('checks', orderBy: 'id ASC');

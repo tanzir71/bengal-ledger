@@ -80,6 +80,8 @@ class BalanceCheckEngine {
       entryIdsByMessage: entryIdsByMessage,
     );
 
+    final printedMsgIds = {for (final m in ordered) m.id};
+
     final checks = <ComputedCheck>[];
     for (int i = 1; i < ordered.length; i++) {
       final prev = ordered[i - 1];
@@ -91,6 +93,7 @@ class BalanceCheckEngine {
         accEntries: accEntries,
         entryById: entryById,
         entryIdsByMessage: entryIdsByMessage,
+        printedMsgIds: printedMsgIds,
         reviewMsgs: reviewMsgs,
         leftPairKeys: leftPairKeys,
       );
@@ -183,6 +186,7 @@ class BalanceCheckEngine {
     required List<EntryRecord> accEntries,
     required Map<int, EntryRecord> entryById,
     required Map<int, Set<int>> entryIdsByMessage,
+    Set<int> printedMsgIds = const {},
     required List<BalanceMessageRecord> reviewMsgs,
     required Set<String> leftPairKeys,
     bool strictTimestampWindow = true,
@@ -190,11 +194,13 @@ class BalanceCheckEngine {
     final prevIds = entryIdsByMessage[prev.id] ?? const <int>{};
     final currIds = entryIdsByMessage[curr.id] ?? const <int>{};
 
-    // Entries linked to any other booked message should only count in their own
-    // message's step, not in a different same-minute step.
-    final allLinkedEntryIds = <int>{};
-    for (final s in entryIdsByMessage.values) {
-      allLinkedEntryIds.addAll(s);
+    // Only entries linked to another *printed-balance* message on this account have their own
+    // printed-balance step. Entries from messages without a printed balance MUST be included here!
+    final printedLinkedEntryIds = <int>{};
+    for (final e in entryIdsByMessage.entries) {
+      if (printedMsgIds.isEmpty || printedMsgIds.contains(e.key)) {
+        printedLinkedEntryIds.addAll(e.value);
+      }
     }
 
     int delta = 0;
@@ -218,8 +224,8 @@ class BalanceCheckEngine {
       if (counted.contains(e.id) || prevIds.contains(e.id)) continue;
       if (strictTimestampWindow) {
         if (e.occurredAtMs > minT && e.occurredAtMs <= maxT) {
-          // If this entry is linked to a DIFFERENT printed-balance message outside (minT, maxT], skip
-          if (!allLinkedEntryIds.contains(e.id) || e.toAccountId == account.id) {
+          // If this entry is linked to a DIFFERENT printed-balance message, skip
+          if (!printedLinkedEntryIds.contains(e.id) || e.toAccountId == account.id) {
             counted.add(e.id);
             delta += entryDeltaForAccount(e, account.id, accountType: account.type);
           }

@@ -147,12 +147,21 @@ class BangladeshPack extends CountryPack {
   }
 
   String? _extractTrxId(String body) {
-    final m = RegExp(
-      r'(?:TrxID|TxnID|Txn\s*ID|Ref)\s*:?\s*([A-Za-z0-9\-]+)',
+    final primary = RegExp(
+      r'\b(?:TrxID|TxnID|Txn\s*ID)\s*:?\s*([A-Za-z0-9\-]+)',
       caseSensitive: false,
     ).firstMatch(body);
-    final val = m?.group(1)?.trim();
-    if (val == null || val.toUpperCase() == 'N/A') return null;
+    if (primary != null) {
+      return primary.group(1)!.trim();
+    }
+    final fallback = RegExp(
+      r'\bRef\s*:?\s*([A-Za-z0-9\-/]+)',
+      caseSensitive: false,
+    ).firstMatch(body);
+    final val = fallback?.group(1)?.trim();
+    if (val == null || val.toUpperCase() == 'N/A' || val.toUpperCase() == 'NA') {
+      return null;
+    }
     return val;
   }
 
