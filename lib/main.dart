@@ -8,10 +8,13 @@ import 'data/models.dart';
 import 'ledger/balance_check.dart';
 import 'screens/account_screen.dart';
 import 'screens/add_entry_screen.dart';
+import 'screens/coming_up_screen.dart';
 import 'screens/entry_detail_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/ledger_screen.dart';
 import 'screens/missing_money_screen.dart';
+import 'screens/people_screen.dart';
+import 'screens/person_screen.dart';
 import 'screens/review_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
@@ -133,14 +136,33 @@ class _BengalLedgerAppState extends State<BengalLedgerApp> {
               ),
             ),
           ),
+          onOpenComingUp: () => _navKey.currentState?.push(
+            MaterialPageRoute<void>(
+              builder: (_) => ComingUpScreen(store: _store),
+            ),
+          ),
         ),
         LedgerScreen(
           store: _store,
           onOpenEntry: _openEntry,
           onOpenGap: _openGap,
         ),
-        SafeArea(
-          child: Center(child: Text(s.t('tab_people'))),
+        PeopleScreen(
+          store: _store,
+          onOpenPerson: (person) => _navKey.currentState?.push(
+            MaterialPageRoute<void>(
+              builder: (_) => PersonScreen(
+                store: _store,
+                person: person,
+                onOpenEntry: _openEntry,
+              ),
+            ),
+          ),
+          onOpenComingUp: () => _navKey.currentState?.push(
+            MaterialPageRoute<void>(
+              builder: (_) => ComingUpScreen(store: _store),
+            ),
+          ),
         ),
         SafeArea(
           child: Center(child: Text(s.t('tab_reports'))),

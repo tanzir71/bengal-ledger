@@ -786,5 +786,20 @@ class DemoMonthLoader {
         updatedAt: at,
       ));
     }
+
+    // 7. Load named people from fixture if not already created via answers
+    for (final raw in (data['people'] as List<dynamic>? ?? const [])) {
+      final p = raw as Map<String, dynamic>;
+      final name = p['name'] as String;
+      final number = p['number'] as String?;
+      if (number != null && peopleByNumber.containsKey(number)) continue;
+      final existing = await repos.people.listAll();
+      if (existing.any((e) => e.name.toLowerCase() == name.toLowerCase())) continue;
+      await repos.people.insert(Person(
+        name: name,
+        number: number,
+        defaultCategory: p['category'] as String?,
+      ));
+    }
   }
 }
