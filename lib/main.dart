@@ -5,10 +5,13 @@ import 'app/shell.dart';
 import 'app/theme.dart';
 import 'app/tokens.dart';
 import 'data/models.dart';
+import 'ledger/balance_check.dart';
+import 'screens/account_screen.dart';
 import 'screens/add_entry_screen.dart';
 import 'screens/entry_detail_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/ledger_screen.dart';
+import 'screens/missing_money_screen.dart';
 import 'screens/review_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
@@ -100,27 +103,42 @@ class _BengalLedgerAppState extends State<BengalLedgerApp> {
           ),
           onOpenAccount: (Account acc) => _navKey.currentState?.push(
             MaterialPageRoute<void>(
-              builder: (_) => Scaffold(
-                appBar: AppBar(title: Text(acc.name)),
-                body: LedgerScreen(
-                  store: _store,
-                  initialAccountId: acc.id,
-                  onOpenEntry: (e) => _openEntry(e),
-                ),
+              builder: (_) => AccountScreen(
+                store: _store,
+                accountId: acc.id!,
+                onOpenEntry: _openEntry,
+                onOpenGap: _openGap,
               ),
             ),
           ),
+          onOpenGap: (BalanceCheck chk) {
+            final computed = _store.computedChecks
+                .where((c) =>
+                    c.accountId == chk.accountId &&
+                    c.fromMessageId == chk.fromMessageId &&
+                    c.toMessageId == chk.toMessageId)
+                .firstOrNull;
+            if (computed != null) _openGap(computed);
+          },
           onOpenEntry: _openEntry,
           onSeeAllEntries: () => _navKey.currentState?.push(
             MaterialPageRoute<void>(
               builder: (_) => Scaffold(
                 appBar: AppBar(title: Text(s.t('tab_ledger'))),
-                body: LedgerScreen(store: _store, onOpenEntry: _openEntry),
+                body: LedgerScreen(
+                  store: _store,
+                  onOpenEntry: _openEntry,
+                  onOpenGap: _openGap,
+                ),
               ),
             ),
           ),
         ),
-        LedgerScreen(store: _store, onOpenEntry: _openEntry),
+        LedgerScreen(
+          store: _store,
+          onOpenEntry: _openEntry,
+          onOpenGap: _openGap,
+        ),
         SafeArea(
           child: Center(child: Text(s.t('tab_people'))),
         ),
@@ -136,6 +154,14 @@ class _BengalLedgerAppState extends State<BengalLedgerApp> {
     _navKey.currentState?.push(
       MaterialPageRoute<void>(
         builder: (_) => EntryDetailScreen(store: _store, entryId: e.id!),
+      ),
+    );
+  }
+
+  void _openGap(ComputedCheck c) {
+    _navKey.currentState?.push(
+      MaterialPageRoute<void>(
+        builder: (_) => MissingMoneyScreen(store: _store, check: c),
       ),
     );
   }

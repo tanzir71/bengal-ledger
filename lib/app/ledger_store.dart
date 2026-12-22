@@ -5,9 +5,12 @@ import '../data/inbox_sync.dart';
 import '../data/ledger_database.dart';
 import '../data/models.dart';
 import '../data/repositories.dart';
+import '../ledger/balance_check.dart';
 import '../ledger/totals.dart';
+import '../parsing/message_reader.dart';
 import '../parsing/models.dart';
 import '../parsing/packs/packs.dart';
+import '../platform/inbox_source.dart';
 import 'strings.dart';
 
 const bool kDemoMode = bool.fromEnvironment('DEMO', defaultValue: false);
@@ -33,6 +36,7 @@ class LedgerStore extends ChangeNotifier {
   List<Person> _people = const [];
   List<Plan> _plans = const [];
   List<BalanceCheck> _checks = const [];
+  List<ComputedCheck> _computedChecks = const [];
   List<LedgerRule> _rules = const [];
   List<LedgerQuestion> _questions = const [];
   Map<int, Set<int>> _entryIdsByMessage = const {};
@@ -56,6 +60,7 @@ class LedgerStore extends ChangeNotifier {
   List<Person> get people => _people;
   List<Plan> get plans => _plans;
   List<BalanceCheck> get checks => _checks;
+  List<ComputedCheck> get computedChecks => _computedChecks;
   List<LedgerRule> get rules => _rules;
   List<LedgerQuestion> get questions => _questions;
 
@@ -151,7 +156,156 @@ class LedgerStore extends ChangeNotifier {
     _entryIdsByMessage = byMsg;
     _messagesByEntry = byEntry;
 
+    // Recompute balance checks across all accounts
+    final leftKeys = <String>{};
+    for (final c in _checks) {
+      if (c.state == CheckState.left &&
+          c.fromMessageId != null &&
+          c.toMessageId != null) {
+        leftKeys.add('${c.accountId}:${c.fromMessageId}:${c.toMessageId}');
+      }
+    }
+
+    final entryRecs = _entries
+        .map((e) => EntryRecord(
+              id: e.id!,
+              kind: e.kind,
+              amountMinor: e.amountMinor,
+              feeMinor: e.feeMinor,
+              currency: e.currency,
+              accountId: e.accountId,
+              toAccountId: e.toAccountId,
+              personId: e.personId,
+              party: e.party,
+              category: e.category,
+              occurredAtMs: e.occurredAt,
+              reference: e.reference,
+              source: e.source,
+              purse: e.purse,
+            ))
+        .toList();
+    final msgRecs = _messages
+        .where((m) => m.accountId != null && m.statedBalanceMinor != null)
+        .map((m) => BalanceMessageRecord(
+              id: m.id!,
+              accountId: m.accountId!,
+              receivedAtMs: m.receivedAt,
+              statedBalanceMinor: m.statedBalanceMinor!,
+              state: m.state,
+            ))
+        .toList();
+
+    final newComputed = <ComputedCheck>[];
+    final persistedChecks = <BalanceCheck>[];
+    for (final a in _accounts) {
+      if (a.id == null) continue;
+      final accChecks = BalanceCheckEngine.checkAccount(
+        account: AccountInfo(
+          id: a.id!,
+          name: a.name,
+          type: a.type,
+          currency: a.currency,
+          state: a.state,
+          openingMinor: a.openingMinor,
+          openingAtMs: a.openingAt,
+          purse: a.purse,
+          balanceStepMinor: a.balanceStepMinor,
+        ),
+        allEntries: entryRecs,
+        allMessages: msgRecs,
+        entryIdsByMessage: _entryIdsByMessage,
+        leftPairKeys: leftKeys,
+      );
+      newComputed.addAll(accChecks);
+      final mapped = accChecks
+          .map((c) => BalanceCheck(
+                accountId: c.accountId,
+                fromMessageId: c.fromMessageId,
+                toMessageId: c.toMessageId,
+                gapMinor: c.gapMinor,
+                state: c.state,
+              ))
+          .toList();
+      await r.checks.replaceForAccount(a.id!, mapped);
+      persistedChecks.addAll(mapped);
+    }
+    _computedChecks = newComputed;
+    _checks = persistedChecks;
+
     notifyListeners();
+  }
+
+  /// Marks an open balance gap as "left as not explained" by recording a gap entry.
+  Future<void> leaveGapUnexplained(ComputedCheck check) async {
+    final r = _repos;
+    if (r == null) return;
+    final acc = _accounts.firstWhere((a) => a.id == check.accountId);
+    final nowMs = _now.millisecondsSinceEpoch;
+    // Mark check left in DB so recomputation preserves it
+    await r.ldb.db.update(
+      'checks',
+      {'state': CheckState.left},
+      where: 'account_id = ? AND from_message_id = ? AND to_message_id = ?',
+      whereArgs: [check.accountId, check.fromMessageId, check.toMessageId],
+    );
+    await r.entries.insert(LedgerEntry(
+      kind: check.gapMinor > 0 ? EntryKind.spend : EntryKind.income,
+      amountMinor: check.gapMinor.abs(),
+      currency: acc.currency,
+      accountId: acc.id,
+      party: 'Not explained',
+      occurredAt: check.midAtMs,
+      source: EntrySource.gap,
+      createdAt: nowMs,
+      updatedAt: nowMs,
+    ));
+    await reload();
+  }
+
+  /// Parses a pasted SMS body (from screen 09 or Settings) and books it if it
+  /// closes a gap or is understood. Returns true if an entry was added.
+  Future<bool> ingestPastedMessage({
+    required String body,
+    Account? accountHint,
+    int? occurredAtMs,
+  }) async {
+    final r = _repos;
+    if (r == null || body.trim().isEmpty) return false;
+    final reader = MessageReader(
+      primaryPack: _primaryPack,
+      activePacks: _activePacks,
+    );
+    final ts = occurredAtMs ?? _now.millisecondsSinceEpoch;
+    final reading = reader.readBodyWithoutSender(body: body, receivedAtMs: ts);
+    if (reading == null || reading.amountMinor == null) {
+      return false;
+    }
+
+    Account? target = accountHint;
+    if (target == null && reading.provider != null) {
+      final matching = _accounts
+          .where((a) =>
+              a.provider.toLowerCase() == reading.provider!.toLowerCase() ||
+              a.name.toLowerCase() == reading.provider!.toLowerCase())
+          .toList();
+      if (matching.length == 1) {
+        target = matching.first;
+      }
+    }
+
+    final sync = InboxSyncService(
+      repos: r,
+      inboxSource: FakeInboxSource(const []),
+      reader: reader,
+    );
+    final sender = reading.provider ?? target?.provider ?? 'pasted';
+    final report = await sync.ingestMessages(
+      [InboxSms(sender: sender, body: body.trim(), receivedAtMs: ts)],
+      nowMs: _now.millisecondsSinceEpoch,
+      origin: MessageOrigin.pasted,
+    );
+    await reload();
+    return report.bookedCount > 0 || report.reviewCount > 0;
   }
 
   List<LedgerMessage> messagesForEntry(int entryId) =>
