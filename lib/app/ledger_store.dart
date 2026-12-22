@@ -11,6 +11,7 @@ import '../parsing/message_reader.dart';
 import '../parsing/models.dart';
 import '../parsing/packs/packs.dart';
 import '../platform/inbox_source.dart';
+import '../platform/security_service.dart';
 import 'strings.dart';
 
 const bool kDemoMode = bool.fromEnvironment('DEMO', defaultValue: false);
@@ -25,12 +26,15 @@ class LedgerStore extends ChangeNotifier {
   DateTime _now = DateTime.now();
   String _lang = 'en';
   bool _hideAmounts = false;
+  bool _appLockEnabled = false;
+  bool _locked = false;
   String _purseFilter = 'all'; // 'all' | 'personal' | 'work'
   CountryPack _primaryPack = PackRegistry.bangladesh;
   List<CountryPack> _activePacks = [PackRegistry.bangladesh];
 
   List<Account> _accounts = const [];
   List<LedgerEntry> _entries = const [];
+  List<LedgerEntry> _deletedEntries = const [];
   List<LedgerMessage> _messages = const [];
   List<LedgerMessage> _reviewMessages = const [];
   List<Person> _people = const [];
@@ -48,13 +52,17 @@ class LedgerStore extends ChangeNotifier {
   String get lang => _lang;
   AppStrings get strings => AppStrings(_lang);
   bool get hideAmounts => _hideAmounts;
+  bool get appLockEnabled => _appLockEnabled;
+  bool get locked => _locked;
   String get purseFilter => _purseFilter;
   CountryPack get primaryPack => _primaryPack;
   List<CountryPack> get activePacks => _activePacks;
+  LedgerDatabase? get ldb => _ldb;
   LedgerRepositories? get repos => _repos;
 
   List<Account> get accounts => _accounts;
   List<LedgerEntry> get entries => _entries;
+  List<LedgerEntry> get deletedEntries => _deletedEntries;
   List<LedgerMessage> get messages => _messages;
   List<LedgerMessage> get reviewMessages => _reviewMessages;
   List<Person> get people => _people;
@@ -127,9 +135,15 @@ class LedgerStore extends ChangeNotifier {
     }
 
     _hideAmounts = (await r.settings.get('hide_amounts')) == '1';
+    _appLockEnabled = (await r.settings.get('app_lock')) == '1';
+    if (!_ready && _appLockEnabled && !_isDemo) {
+      _locked = true;
+    }
+    SecurityService.setSecure(_locked || _hideAmounts);
 
     _accounts = await r.accounts.listAll();
     _entries = await r.entries.listActive();
+    _deletedEntries = await r.entries.listDeleted();
     final msgRows = await r.ldb.db.query('messages', orderBy: 'received_at ASC, id ASC');
     _messages = msgRows.map(LedgerMessage.fromMap).toList();
     _reviewMessages = _messages.where((m) => m.state == MessageState.review).toList();
@@ -322,7 +336,50 @@ class LedgerStore extends ChangeNotifier {
   Future<void> toggleHideAmounts() async {
     _hideAmounts = !_hideAmounts;
     await _repos?.settings.put('hide_amounts', _hideAmounts ? '1' : '0');
+    await SecurityService.setSecure(_locked || _hideAmounts);
     notifyListeners();
+  }
+
+  Future<void> setAppLock(bool enabled) async {
+    _appLockEnabled = enabled;
+    if (!enabled) _locked = false;
+    await _repos?.settings.put('app_lock', enabled ? '1' : '0');
+    await SecurityService.setSecure(_locked || _hideAmounts);
+    notifyListeners();
+  }
+
+  Future<void> lockApp() async {
+    if (!_appLockEnabled) return;
+    _locked = true;
+    await SecurityService.setSecure(true);
+    notifyListeners();
+  }
+
+  Future<void> unlockApp() async {
+    _locked = false;
+    await SecurityService.setSecure(_hideAmounts);
+    notifyListeners();
+  }
+
+  Future<void> restoreDeletedEntry(int id) async {
+    final r = _repos;
+    if (r == null) return;
+    await r.entries.restore(id, updatedAt: _now.millisecondsSinceEpoch);
+    await reload();
+  }
+
+  Future<void> clearDeletedEntries() async {
+    final r = _repos;
+    if (r == null) return;
+    await r.entries.clearDeleted();
+    await reload();
+  }
+
+  Future<void> deleteRule(int id) async {
+    final r = _repos;
+    if (r == null) return;
+    await r.ldb.db.delete('rules', where: 'id = ?', whereArgs: [id]);
+    await reload();
   }
 
   void setPurseFilter(String purse) {

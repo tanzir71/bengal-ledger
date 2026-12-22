@@ -505,7 +505,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       (m, v) => math.max(m, v.abs()),
     );
 
-    final groupKeys = const [
+    const groupKeys = [
       ('Fixed', 'group_fixed'),
       ('Everyday', 'group_everyday'),
       ('Other', 'group_other'),

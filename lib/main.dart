@@ -89,6 +89,10 @@ class _BengalLedgerAppState extends State<BengalLedgerApp> {
       );
     }
 
+    if (_store.locked) {
+      return LockScreen(store: _store);
+    }
+
     return LedgerShell(
       store: _store,
       onAdd: () => _navKey.currentState?.push(
@@ -106,7 +110,21 @@ class _BengalLedgerAppState extends State<BengalLedgerApp> {
             ),
           ),
           onOpenSettings: () => _navKey.currentState?.push(
-            MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
+            MaterialPageRoute<void>(
+              builder: (_) => SettingsScreen(
+                store: _store,
+                onOpenAccount: (Account acc) => _navKey.currentState?.push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => AccountScreen(
+                      store: _store,
+                      accountId: acc.id!,
+                      onOpenEntry: _openEntry,
+                      onOpenGap: _openGap,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
           onOpenReview: () => _navKey.currentState?.push(
             MaterialPageRoute<void>(builder: (_) => ReviewScreen(store: _store)),
