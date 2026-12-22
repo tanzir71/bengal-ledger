@@ -677,6 +677,129 @@ class LedgerStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Whether the money of [entry] came in. A move has both ways: it came in
+  /// when every message it was read from is the receiving account's, and
+  /// went out when it was made by hand or read from the paying account.
+  Future<bool> entryCameIn(LedgerEntry entry) async {
+    final out = MessageReader.goesOut(entry.kind);
+    if (out != null) return !out;
+    final r = _repos;
+    if (r == null || entry.id == null || entry.toAccountId == null) {
+      return false;
+    }
+    if (entry.accountId == null) return true;
+    final messages = await r.messages.forEntry(entry.id!);
+    return messages.isNotEmpty &&
+        messages.every((m) => m.accountId == entry.toAccountId);
+  }
+
+  /// The account [entry] left or reached, on the side its message speaks of.
+  int? _ownSideOf(LedgerEntry entry, bool cameIn) =>
+      entry.kind == EntryKind.move && cameIn
+          ? entry.toAccountId
+          : entry.accountId;
+
+  /// "Change kind" in the ledger: the kinds Review offers for money going
+  /// the same way. Money out is never offered a kind for money in.
+  Future<List<String>> kindsFor(LedgerEntry entry) async {
+    final cameIn = await entryCameIn(entry);
+    final own = _ownSideOf(entry, cameIn);
+    final canMove = entry.kind == EntryKind.move ||
+        activeAccounts.any((a) => a.id != own);
+    final kinds = cameIn
+        ? [
+            EntryKind.income,
+            if (canMove) EntryKind.move,
+            EntryKind.paidBack,
+            EntryKind.borrowed,
+          ]
+        : [
+            EntryKind.spend,
+            if (canMove) EntryKind.move,
+            EntryKind.lent,
+            EntryKind.saving,
+          ];
+    if (!kinds.contains(entry.kind)) kinds.add(entry.kind);
+    return kinds;
+  }
+
+  /// Gives [entry] another kind. The amount, the day and the account its
+  /// message speaks of stay. A move takes [otherAccountId] as its far side.
+  Future<void> changeEntryKind(
+    LedgerEntry entry,
+    String kind, {
+    int? otherAccountId,
+  }) async {
+    final r = _repos;
+    if (r == null || entry.id == null) return;
+    final cameIn = await entryCameIn(entry);
+    final own = _ownSideOf(entry, cameIn);
+    final wasMove = entry.kind == EntryKind.move;
+    final farSide = wasMove
+        ? (cameIn ? entry.accountId : entry.toAccountId)
+        : null;
+
+    int? fromId = own;
+    int? toId;
+    if (kind == EntryKind.move) {
+      final other = otherAccountId ?? farSide;
+      if (cameIn) {
+        fromId = other;
+        toId = own;
+      } else {
+        toId = other;
+      }
+    }
+    if (kind == entry.kind &&
+        fromId == entry.accountId &&
+        toId == entry.toAccountId) {
+      return;
+    }
+
+    final who = entry.party?.trim();
+    int? personId = entry.personId;
+    const withPerson = {
+      EntryKind.lent,
+      EntryKind.paidBack,
+      EntryKind.borrowed,
+      EntryKind.repaid,
+    };
+    if (withPerson.contains(kind) &&
+        personId == null &&
+        who != null &&
+        who.isNotEmpty) {
+      final known = _people
+          .where((p) => p.name.trim().toLowerCase() == who.toLowerCase())
+          .firstOrNull;
+      personId = known?.id ?? await r.people.insert(Person(name: who));
+    }
+
+    String? category;
+    if (kind == EntryKind.spend) {
+      category = entry.category ??
+          (who == null || who.isEmpty
+              ? null
+              : _primaryPack.categoryForParty(who) ?? _pastCategoryOf(who)) ??
+          'Other';
+    }
+
+    await r.exec.update(
+      'entries',
+      {
+        'kind': kind,
+        'account_id': fromId,
+        'to_account_id': toId,
+        'person_id': personId,
+        'category': category,
+        'updated_at': _clockMs,
+      },
+      where: 'id = ?',
+      whereArgs: [entry.id],
+    );
+    await forgetRulesAgainst(entry, kind: kind, personId: personId);
+    await reload();
+  }
+
   /// The user has changed what a counted entry is. A rule that read its
   /// message another way is removed, so the next one like it is asked about.
   /// The caller reloads.

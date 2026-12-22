@@ -6,6 +6,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:bengal_ledger/app/ledger_store.dart';
 import 'package:bengal_ledger/app/theme.dart';
 import 'package:bengal_ledger/data/inbox_sync.dart';
+import 'package:bengal_ledger/data/models.dart';
 import 'package:bengal_ledger/screens/add_entry_screen.dart';
 import 'package:bengal_ledger/screens/entry_detail_screen.dart';
 import 'package:bengal_ledger/screens/first_run_screen.dart';
@@ -810,6 +811,152 @@ void main() {
         gapsBefore,
       );
       expect(gapsBefore, [(expected['gap'] as Map<String, dynamic>)['amountMinor']]);
+    });
+  });
+
+  // 05, screen 06: "Hold a row for delete, split and change kind." The sheet
+  // is not drawn, so it is built from Review's parts: the kinds that go the
+  // same way as the money, and the other account for a move.
+  group('Change kind, from the ledger\'s hold menu', () {
+    testWidgets('money out is offered the kinds for money out, and saves',
+        (tester) async {
+      _setPhoneSize(tester);
+      final store = await _openDemoStore(tester);
+      // 1,180.00 in cash, typed by hand on 20 December.
+      final before = store.entries.firstWhere((e) => e.party == 'Kacchi Bhai');
+      expect(before.kind, EntryKind.spend);
+      expect(before.amountMinor, 118000);
+      final total = store.totalBalanceMinor;
+
+      await tester.pumpWidget(MaterialApp(
+        theme: LedgerTheme.light(),
+        home: Scaffold(
+          body: ListenableBuilder(
+            listenable: store,
+            builder: (_, __) => LedgerScreen(store: store, onOpenEntry: (_) {}),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.longPress(find.text('Kacchi Bhai'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Change kind'));
+      await tester.pumpAndSettle();
+
+      Finder inSheet(String label) => find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.widgetWithText(LedgerChip, label),
+          );
+      for (final label in ['Spending', 'Moved', 'Lent', 'Saving']) {
+        expect(inSheet(label), findsOneWidget, reason: label);
+      }
+      // Money that went out cannot be made into money that came in.
+      for (final label in ['Income', 'Paid back', 'Borrowed']) {
+        expect(inSheet(label), findsNothing, reason: label);
+      }
+      expect(tester.widget<LedgerChip>(inSheet('Spending')).selected, isTrue);
+
+      await tester.tap(inSheet('Lent'));
+      await tester.pumpAndSettle();
+      await tapAndSettle(tester, store, find.text('Save'));
+
+      final after = store.entries.firstWhere((e) => e.id == before.id);
+      expect(after.kind, EntryKind.lent);
+      expect(after.amountMinor, 118000);
+      expect(after.accountId, before.accountId);
+      expect(after.toAccountId, isNull);
+      // Lent has no spending category, and it is lent to somebody.
+      expect(after.category, isNull);
+      final person = store.people.firstWhere((p) => p.id == after.personId);
+      expect(person.name, 'Kacchi Bhai');
+      // The same money left the same account.
+      expect(store.totalBalanceMinor, total);
+    });
+
+    testWidgets('money in is never offered "Spending", and a move keeps its way',
+        (tester) async {
+      _setPhoneSize(tester);
+      final store = await _openDemoStore(tester);
+      // "credited (Fund Transfer) by Tk12,500.00" on 17 December.
+      final before = store.entries.firstWhere(
+        (e) => e.kind == EntryKind.income && e.amountMinor == 1250000,
+      );
+      final bank = store.accounts.firstWhere((a) => a.id == before.accountId);
+      final cash = store.accounts.firstWhere((a) => a.type == AccountType.cash);
+      final total = store.totalBalanceMinor;
+      final bankBalance = store.accountBalanceMinor(bank);
+      final cashBalance = store.accountBalanceMinor(cash);
+
+      final offered = await tester.runAsync(() => store.kindsFor(before));
+      expect(offered, [
+        EntryKind.income,
+        EntryKind.move,
+        EntryKind.paidBack,
+        EntryKind.borrowed,
+      ]);
+
+      // It was the user's own money, from cash.
+      await tester.runAsync(() => store.changeEntryKind(
+            before,
+            EntryKind.move,
+            otherAccountId: cash.id,
+          ));
+      final moved = store.entries.firstWhere((e) => e.id == before.id);
+      expect(moved.kind, EntryKind.move);
+      expect(moved.accountId, cash.id);
+      expect(moved.toAccountId, bank.id);
+      // The bank holds what it held. The cash is 12,500.00 less, and so is
+      // the total: the money did not come from outside.
+      expect(store.accountBalanceMinor(bank), bankBalance);
+      expect(store.accountBalanceMinor(cash), cashBalance - 1250000);
+      expect(store.totalBalanceMinor, total - 1250000);
+
+      // Its message is the bank's, so it is still money that came in.
+      expect(await tester.runAsync(() => store.entryCameIn(moved)), isTrue);
+      expect(await tester.runAsync(() => store.kindsFor(moved)), offered);
+
+      await tester.runAsync(
+        () => store.changeEntryKind(moved, EntryKind.income),
+      );
+      final back = store.entries.firstWhere((e) => e.id == before.id);
+      expect(back.kind, EntryKind.income);
+      expect(back.accountId, bank.id);
+      expect(back.toAccountId, isNull);
+      expect(store.accountBalanceMinor(cash), cashBalance);
+      expect(store.totalBalanceMinor, total);
+    });
+
+    testWidgets('spending changed to a move reaches the other account',
+        (tester) async {
+      _setPhoneSize(tester);
+      final store = await _openDemoStore(tester);
+      // "Payment Tk 460.00 to CHALDAL successful", from the wallet.
+      final before = store.entries.firstWhere(
+        (e) => e.kind == EntryKind.spend && e.amountMinor == 46000,
+      );
+      final wallet = store.accounts.firstWhere((a) => a.id == before.accountId);
+      final cash = store.accounts.firstWhere((a) => a.type == AccountType.cash);
+      final total = store.totalBalanceMinor;
+      final walletBalance = store.accountBalanceMinor(wallet);
+      final cashBalance = store.accountBalanceMinor(cash);
+
+      await tester.runAsync(() => store.changeEntryKind(
+            before,
+            EntryKind.move,
+            otherAccountId: cash.id,
+          ));
+      final moved = store.entries.firstWhere((e) => e.id == before.id);
+      expect(moved.kind, EntryKind.move);
+      expect(moved.accountId, wallet.id);
+      expect(moved.toAccountId, cash.id);
+      expect(moved.category, isNull);
+      // The wallet stands at what its messages print. The cash is 460.00
+      // more: the money was moved, not spent.
+      expect(store.accountBalanceMinor(wallet), walletBalance);
+      expect(store.accountBalanceMinor(cash), cashBalance + 46000);
+      expect(store.totalBalanceMinor, total + 46000);
+      expect(await tester.runAsync(() => store.entryCameIn(moved)), isFalse);
     });
   });
 }

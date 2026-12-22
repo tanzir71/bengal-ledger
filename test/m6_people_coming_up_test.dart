@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:bengal_ledger/app/format.dart';
 import 'package:bengal_ledger/app/ledger_store.dart';
 import 'package:bengal_ledger/app/strings.dart';
 import 'package:bengal_ledger/app/theme.dart';
@@ -845,6 +846,25 @@ void main() {
           ['Link3'],
         );
       }
+    });
+  });
+
+  // Home and Coming up say the same number of days for the same payment:
+  // "Sat 9 Jan, about every 30 days" and "Every 30 days or so".
+  group('The days between two payments, in words', () {
+    test('from 20 days up they are said to the nearest five', () {
+      expect(LedgerFormat.roundDays(31), 30);
+      expect(LedgerFormat.roundDays(30), 30);
+      expect(LedgerFormat.roundDays(28), 30);
+      expect(LedgerFormat.roundDays(27), 25);
+      expect(LedgerFormat.roundDays(33), 35);
+      expect(LedgerFormat.roundDays(60), 60);
+    });
+
+    test('a shorter gap is said as it is', () {
+      expect(LedgerFormat.roundDays(19), 19);
+      expect(LedgerFormat.roundDays(14), 14);
+      expect(LedgerFormat.roundDays(7), 7);
     });
   });
 }

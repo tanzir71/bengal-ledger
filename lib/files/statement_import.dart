@@ -6,7 +6,11 @@ import '../parsing/text_tidy.dart';
 
 class StatementImportException implements Exception {
   final String message;
-  const StatementImportException(this.message);
+
+  /// Why the file was refused, for the screen to say in the user's language:
+  /// `no_header`, `no_rows` or `not_read`.
+  final String reason;
+  const StatementImportException(this.message, {this.reason = 'not_read'});
   @override
   String toString() => message;
 }
@@ -119,6 +123,7 @@ class StatementImportService {
     if (headers.isEmpty) {
       throw const StatementImportException(
         'This file is empty. Export a CSV statement with column headers.',
+        reason: 'no_rows',
       );
     }
 
@@ -137,6 +142,7 @@ class StatementImportService {
     if (headerLike < 2) {
       throw const StatementImportException(
         'This file has no header row. Export a CSV with column names first.',
+        reason: 'no_header',
       );
     }
 
@@ -230,6 +236,7 @@ class StatementImportService {
     if (nonEmpty.length < 2) {
       throw const StatementImportException(
         'This file has no header row or no data rows.',
+        reason: 'no_rows',
       );
     }
 

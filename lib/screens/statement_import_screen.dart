@@ -33,7 +33,11 @@ class _StatementImportScreenState extends State<StatementImportScreen> {
   StatementColumnMap? _overrideMap;
   bool _committing = false;
 
+  /// Why the file was refused, when it was.
+  String _refused = 'not_read';
+
   StatementImportAnalysis? _analyze() {
+    _refused = 'not_read';
     try {
       return StatementImportService.analyzeCsv(
         fileName: widget.fileName,
@@ -43,8 +47,11 @@ class _StatementImportScreenState extends State<StatementImportScreen> {
         existingMessages: widget.store.messages,
         columnOverride: _overrideMap,
       );
+    } on StatementImportException catch (e) {
+      // What the file lacks, the screen says in the user's language.
+      _refused = e.reason;
+      return null;
     } catch (_) {
-      // Whatever the file lacks, the screen says it in the user's language.
       return null;
     }
   }
@@ -118,7 +125,11 @@ class _StatementImportScreenState extends State<StatementImportScreen> {
         body: Padding(
           padding: const EdgeInsets.all(LedgerTokens.space20),
           child: Text(
-            s.t('statement_not_read'),
+            s.t(switch (_refused) {
+              'no_header' => 'statement_no_header',
+              'no_rows' => 'statement_no_rows',
+              _ => 'statement_not_read',
+            }),
             style: LedgerTokens.body(p.alert),
           ),
         ),

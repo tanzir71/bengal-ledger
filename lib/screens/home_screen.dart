@@ -841,7 +841,13 @@ class _HomeScreenState extends State<HomeScreen> {
       case 'changed':
         return s.format('coming_changed', {'date': date});
       case 'every_days':
-        return s.format('coming_every_days', {'date': date, 'count': count});
+        return s.format('coming_every_days', {
+          'date': date,
+          'count': LedgerFormat.digits(
+            '${LedgerFormat.roundDays(item.basisCount ?? 30)}',
+            bangla: bn,
+          ),
+        });
       default:
         return item.amountVaries
             ? s.format('coming_amount_changes', {'date': date})

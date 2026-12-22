@@ -2,6 +2,11 @@ import '../parsing/models.dart';
 
 /// Pure formatting utilities for money, Bangla digits, grouping, and dates.
 class LedgerFormat {
+  /// "Every 30 days or so": from 20 days up, the days between two payments
+  /// are said to the nearest five, since a month is 30 or 31 days long.
+  static int roundDays(int days) =>
+      days < 20 ? days : ((days + 2) ~/ 5) * 5;
+
   static const String hairSpace = '\u200A';
   static const String trueMinus = '\u2212';
 

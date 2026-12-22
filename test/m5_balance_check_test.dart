@@ -217,7 +217,24 @@ void main() {
           updatedAt: store.now.millisecondsSinceEpoch,
         );
         await store.reload();
-        expect(store.computedChecks.where((c) => c.state == CheckState.open), hasLength(2));
+        final open = store.computedChecks
+            .where((c) => c.state == CheckState.open)
+            .toList();
+        expect(open, hasLength(2));
+        // The gap of the demo month is still there, and the new one is the
+        // 410.00 the entry no longer explains: 2,910.00 - 2,500.00. It is on
+        // the account the bill was paid from, between the two balances the
+        // payment lies between.
+        final demoGap = ((jsonDecode(raw) as Map<String, dynamic>)['expect']
+            as Map<String, dynamic>)['gap'] as Map<String, dynamic>;
+        expect(
+          open.map((c) => c.gapMinor).toSet(),
+          {demoGap['amountMinor'], 291000 - 250000},
+        );
+        final opened = open.firstWhere((c) => c.gapMinor == 41000);
+        expect(opened.accountId, desco.accountId);
+        expect(opened.fromAtMs, lessThan(desco.occurredAt));
+        expect(opened.toAtMs, greaterThanOrEqualTo(desco.occurredAt));
 
         // Restore original amount -> gap disappears automatically
         await store.repos!.entries.updateFields(
@@ -321,25 +338,37 @@ void main() {
           reason: 'Seed $seed had unexpected gap in complete month',
         );
 
-        // Remove a non-first, non-last message & entry (1 <= idx <= n - 2)
-        // (Removing the first message simply shifts the starting anchor; removing any interior message creates 1 exact gap.)
-        final dropIdx = 1 + rng.nextInt(n - 2);
-        final dropped = entries[dropIdx];
-        final expectedGap = -entryDeltaForAccount(dropped, 1);
+        // Remove each message and its entry in turn, all but the last.
+        for (int dropIdx = 0; dropIdx <= n - 2; dropIdx++) {
+          final dropped = entries[dropIdx];
+          final expectedGap = -entryDeltaForAccount(dropped, 1);
 
-        final remEntries = [...entries]..removeAt(dropIdx);
-        final remMsgs = [...msgs]..removeAt(dropIdx);
-        final remLinks = Map<int, Set<int>>.from(linkMap)..remove(dropped.id);
+          final remEntries = [...entries]..removeAt(dropIdx);
+          final remMsgs = [...msgs]..removeAt(dropIdx);
+          final remLinks = Map<int, Set<int>>.from(linkMap)
+            ..remove(dropped.id);
 
-        final afterDrop = BalanceCheckEngine.checkAccount(
-          account: acc,
-          allEntries: remEntries,
-          allMessages: remMsgs,
-          entryIdsByMessage: remLinks,
-        );
-        final openGaps = afterDrop.where((c) => c.state == 'open').toList();
-        expect(openGaps, hasLength(1), reason: 'Seed $seed expected 1 gap after dropping #${dropped.id}');
-        expect(openGaps.first.gapMinor, expectedGap, reason: 'Seed $seed wrong gap size');
+          final afterDrop = BalanceCheckEngine.checkAccount(
+            account: acc,
+            allEntries: remEntries,
+            allMessages: remMsgs,
+            entryIdsByMessage: remLinks,
+          );
+          final openGaps = afterDrop.where((c) => c.state == 'open').toList();
+          if (dropIdx == 0) {
+            // 02 and 04: the check lives between two messages that print a
+            // balance. The first printed balance is where an account starts,
+            // so without it the next one is the start, and no pair of
+            // balances has the missing entry between them.
+            expect(openGaps, isEmpty,
+                reason: 'Seed $seed: the first message is the start');
+            continue;
+          }
+          expect(openGaps, hasLength(1),
+              reason: 'Seed $seed expected 1 gap after dropping #${dropped.id}');
+          expect(openGaps.first.gapMinor, expectedGap,
+              reason: 'Seed $seed wrong gap size after dropping #${dropped.id}');
+        }
       }
     });
   });

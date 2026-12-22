@@ -126,7 +126,20 @@ void main() {
       expect(store.putAwayMinor, exp['putAwayMinor']);
       expect(store.creditOwedMinor, exp['youOweMinor']);
 
-      const openingTotal = 125000 + 50000; // M-PESA + Cash (M-Shwari excluded)
+      // What the accounts in the total held when the week opened, as the
+      // store has it: M-PESA and Cash. M-Shwari is put away, outside it.
+      final openAtMs = DateTime.parse(
+        ((jsonDecode(File('handover/data/markets.json').readAsStringSync())
+                    as Map<String, dynamic>)['kenyaWeek']
+                as Map<String, dynamic>)['opening']['at'] as String,
+      ).millisecondsSinceEpoch;
+      var openingTotal = 0;
+      for (final a in store.activeAccounts) {
+        if (a.type == AccountType.savings || a.type == AccountType.credit) {
+          continue;
+        }
+        openingTotal += store.accountBalanceMinor(a, asOfMs: openAtMs);
+      }
       expect(openingTotal, exp['openingTotalMinor']);
       expect(store.totalBalanceMinor - openingTotal, exp['changeMinor']);
 
@@ -185,6 +198,47 @@ void main() {
     test('Purse chips: All equals no chips, and Personal + Work equals All', () async {
       final loaded = await _loadKenyaWeek();
       final store = loaded.store;
+      final exp = loaded.exp;
+
+      // Every figure of the week, under the fixture's own names, for the
+      // chip that is chosen.
+      Map<String, int> figures() {
+        final sum = summarizeEntries(store.filteredEntries
+            .map((e) => EntryRecord(
+                  id: e.id!,
+                  kind: e.kind,
+                  amountMinor: e.amountMinor,
+                  feeMinor: e.feeMinor,
+                  currency: e.currency,
+                  accountId: e.accountId,
+                  toAccountId: e.toAccountId,
+                  occurredAtMs: e.occurredAt,
+                  source: e.source,
+                  purse: e.purse,
+                ))
+            .toList());
+        return {
+          'totalBalanceMinor': store.totalBalanceMinor,
+          'putAwayMinor': store.putAwayMinor,
+          'youOweMinor': store.creditOwedMinor,
+          'inMinor': sum.inMinor,
+          'spentMinor': sum.spentMinor,
+          'chargesMinor': sum.chargesMinor,
+          'movedMinor': sum.movedMinor,
+          'savedMinor': sum.savedMinor,
+          'borrowedMinor': sum.borrowedIntoAccountMinor,
+          'repaidMinor': sum.repaidMinor,
+          'entries': store.filteredEntries.length,
+        };
+      }
+
+      // The week as the fixture gives it. Nothing is for work yet, so no
+      // chips are shown: these are the figures with no chips.
+      final fromFixture = {
+        for (final key in figures().keys) key: exp[key] as int,
+      };
+      expect(store.hasWorkItems, isFalse);
+      expect(figures(), fromFixture);
 
       // Ingest Pochi sample (marked work)
       final sync = InboxSyncService(
@@ -208,66 +262,36 @@ void main() {
 
       expect(store.hasWorkItems, isTrue);
 
-      // All (default)
+      // "All" leaves nothing out: the week, and the one message for work.
+      // It says Ksh200.00 came in and the till holds Ksh1,200.00.
       store.setPurseFilter('all');
-      final allBal = store.totalBalanceMinor;
-      final allEntries = store.filteredEntries;
-      final allSum = summarizeEntries(allEntries
-          .map((e) => EntryRecord(
-                id: e.id!,
-                kind: e.kind,
-                amountMinor: e.amountMinor,
-                feeMinor: e.feeMinor,
-                currency: e.currency,
-                accountId: e.accountId,
-                toAccountId: e.toAccountId,
-                occurredAtMs: e.occurredAt,
-                source: e.source,
-                purse: e.purse,
-              ))
-          .toList());
+      final all = figures();
+      expect(all, {
+        ...fromFixture,
+        'totalBalanceMinor': fromFixture['totalBalanceMinor']! + 120000,
+        'inMinor': fromFixture['inMinor']! + 20000,
+        'entries': fromFixture['entries']! + 1,
+      });
 
-      // Personal
+      // Personal is the week by itself: every figure as it was with no chips.
       store.setPurseFilter(Purse.personal);
-      final personalBal = store.totalBalanceMinor;
-      final personalSum = summarizeEntries(store.filteredEntries
-          .map((e) => EntryRecord(
-                id: e.id!,
-                kind: e.kind,
-                amountMinor: e.amountMinor,
-                feeMinor: e.feeMinor,
-                currency: e.currency,
-                accountId: e.accountId,
-                toAccountId: e.toAccountId,
-                occurredAtMs: e.occurredAt,
-                source: e.source,
-                purse: e.purse,
-              ))
-          .toList());
+      final personal = figures();
+      expect(personal, fromFixture);
 
-      // Work
+      // Work is the till alone.
       store.setPurseFilter(Purse.work);
-      final workBal = store.totalBalanceMinor;
-      final workSum = summarizeEntries(store.filteredEntries
-          .map((e) => EntryRecord(
-                id: e.id!,
-                kind: e.kind,
-                amountMinor: e.amountMinor,
-                feeMinor: e.feeMinor,
-                currency: e.currency,
-                accountId: e.accountId,
-                toAccountId: e.toAccountId,
-                occurredAtMs: e.occurredAt,
-                source: e.source,
-                purse: e.purse,
-              ))
-          .toList());
+      final work = figures();
+      expect(work, {
+        for (final key in fromFixture.keys) key: 0,
+        'totalBalanceMinor': 120000,
+        'inMinor': 20000,
+        'entries': 1,
+      });
 
-      expect(workBal, 120000);
-      expect(personalBal + workBal, allBal);
-      expect(personalSum.inMinor + workSum.inMinor, allSum.inMinor);
-      expect(personalSum.spentMinor + workSum.spentMinor, allSum.spentMinor);
-      expect(personalSum.savedMinor + workSum.savedMinor, allSum.savedMinor);
+      // Personal plus Work equals All, figure by figure.
+      for (final key in all.keys) {
+        expect(personal[key]! + work[key]!, all[key], reason: key);
+      }
 
       await store.disposeStore();
     });

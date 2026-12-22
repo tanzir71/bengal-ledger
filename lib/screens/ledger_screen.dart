@@ -95,6 +95,121 @@ class _LedgerScreenState extends State<LedgerScreen> {
     );
   }
 
+  static const _kindKeys = {
+    EntryKind.spend: 'review_kind_spend',
+    EntryKind.income: 'review_kind_income',
+    EntryKind.move: 'kind_move',
+    EntryKind.saving: 'review_kind_saving',
+    EntryKind.lent: 'kind_lent',
+    EntryKind.paidBack: 'kind_paid_back',
+    EntryKind.borrowed: 'kind_borrowed',
+    EntryKind.refund: 'kind_refund',
+    EntryKind.repaid: 'kind_repaid',
+  };
+
+  /// "Change kind" is not drawn. It is a sheet of Review's parts: a chip for
+  /// each kind that goes the same way as the money, the other account when
+  /// it is a move, and Save.
+  Future<void> _showChangeKind(LedgerEntry entry) async {
+    final store = widget.store;
+    final s = store.strings;
+    final kinds = await store.kindsFor(entry);
+    final cameIn = await store.entryCameIn(entry);
+    if (!mounted) return;
+    final wasMove = entry.kind == EntryKind.move;
+    final own = wasMove && cameIn ? entry.toAccountId : entry.accountId;
+    final farSide =
+        wasMove ? (cameIn ? entry.accountId : entry.toAccountId) : null;
+    final others = [
+      for (final a in store.activeAccounts)
+        if (a.id != own) a,
+    ];
+    var kind = entry.kind;
+    var other = farSide;
+
+    final save = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) {
+        final p = LedgerPalette.of(ctx);
+        return StatefulBuilder(
+          builder: (ctx, setSheet) {
+            final isMove = kind == EntryKind.move;
+            final changed =
+                kind != entry.kind || (isMove && other != farSide);
+            final complete = !isMove || other != null || others.isEmpty;
+            return SafeArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(
+                  LedgerTokens.sidePadding,
+                  LedgerTokens.space20,
+                  LedgerTokens.sidePadding,
+                  LedgerTokens.space16,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(s.t('change_kind'), style: LedgerTokens.title(p.ink)),
+                    const SizedBox(height: LedgerTokens.space8),
+                    ChipGroup(
+                      children: [
+                        for (final k in kinds)
+                          LedgerChip(
+                            label: s.t(_kindKeys[k] ?? 'review_kind_spend'),
+                            selected: kind == k,
+                            onTap: () => setSheet(() {
+                              kind = k;
+                              if (k == EntryKind.move &&
+                                  other == null &&
+                                  others.length == 1) {
+                                other = others.single.id;
+                              }
+                            }),
+                          ),
+                      ],
+                    ),
+                    if (isMove && others.isNotEmpty) ...[
+                      const SizedBox(height: LedgerTokens.space4),
+                      Text(
+                        s.t(cameIn ? 'review_moved_from' : 'review_moved_to'),
+                        style: LedgerTokens.label(p.ink3),
+                      ),
+                      ChipGroup(
+                        children: [
+                          for (final a in others)
+                            LedgerChip(
+                              label: a.name,
+                              selected: other == a.id,
+                              onTap: () => setSheet(() => other = a.id),
+                            ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: LedgerTokens.space16),
+                    LedgerButton(
+                      label: s.t('save'),
+                      expand: true,
+                      onPressed: changed && complete
+                          ? () => Navigator.pop(ctx, true)
+                          : null,
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+    if (save != true) return;
+    await store.changeEntryKind(
+      entry,
+      kind,
+      otherAccountId: kind == EntryKind.move ? other : null,
+    );
+  }
+
   void _showRowMenu(LedgerEntry entry) {
     final s = widget.store.strings;
     final p = LedgerPalette.of(context);
@@ -109,18 +224,9 @@ class _LedgerScreenState extends State<LedgerScreen> {
             ListTile(
               leading: Icon(Icons.swap_horiz, color: p.ink),
               title: Text(s.t('change_kind'), style: LedgerTokens.body(p.ink)),
-              onTap: () async {
+              onTap: () {
                 Navigator.pop(ctx);
-                final nextKind = entry.kind == EntryKind.spend
-                    ? EntryKind.move
-                    : EntryKind.spend;
-                await widget.store.repos?.entries.updateFields(
-                  entry.id!,
-                  kind: nextKind,
-                  updatedAt: widget.store.now.millisecondsSinceEpoch,
-                );
-                await widget.store.forgetRulesAgainst(entry, kind: nextKind);
-                await widget.store.reload();
+                _showChangeKind(entry);
               },
             ),
             if (canSplit)

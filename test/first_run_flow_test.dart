@@ -25,6 +25,7 @@ import 'package:bengal_ledger/screens/first_run_screen.dart';
 import 'package:bengal_ledger/screens/home_screen.dart';
 import 'package:bengal_ledger/screens/settings_screen.dart';
 import 'package:bengal_ledger/screens/sms_blocked_screen.dart';
+import 'package:bengal_ledger/screens/statement_import_screen.dart';
 import 'package:bengal_ledger/screens/what_app_can_do_screen.dart';
 import 'package:bengal_ledger/screens/what_it_found_screen.dart';
 import 'package:bengal_ledger/screens/where_you_bank_screen.dart';
@@ -472,6 +473,119 @@ void main() {
       expect(store.messages.single.origin, MessageOrigin.pasted);
       expect(store.messages.single.body, last.body);
       expect(find.byType(HomeScreen), findsOneWidget);
+    });
+
+    // M14: "With SMS never granted, the app reaches Home, and an entry can be
+    // made in each of the three ways."
+    testWidgets(
+        'with SMS never granted, an entry is made by hand, from a pasted '
+        'message and from a statement', (tester) async {
+      _phone(tester);
+      final access = FakeSmsAccess(SmsAccessState.blockedForGood);
+      final store = await newPhone(tester, access: access);
+      await open(tester, store);
+      await tap(tester, 'Read my payment messages');
+      await tester.tap(find.text('Continue'));
+      await _until(tester, () => access.asked == 1);
+      await tester.tap(find.text('Start with cash only'));
+      await _until(tester, () => store.firstRunDone);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(store.entries, isEmpty);
+      expect(store.messages, isEmpty);
+
+      // 1. By hand: the button at the foot of the screen opens screen 10.
+      await tester.tap(find.byWidgetPredicate(
+        (w) => w is Semantics && w.properties.label == 'Add an entry',
+      ));
+      await tester.pumpAndSettle();
+      expect(find.byType(AddEntryScreen), findsOneWidget);
+      for (final key in ['1', '5', '0']) {
+        await tester.tap(find.text(key));
+        await tester.pump();
+      }
+      await tester.tap(find.text('Save'));
+      await _until(
+        tester,
+        () => store.entries.length == 1 && !store.reloading,
+      );
+      final byHand = store.entries.single;
+      expect(byHand.source, EntrySource.hand);
+      expect(byHand.kind, EntryKind.spend);
+      expect(byHand.amountMinor, 15000);
+      expect(find.byType(AddEntryScreen), findsNothing);
+
+      // 2. A pasted message, from Settings: 320.00 out of a wallet the app
+      // has not seen before.
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Paste a message'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tap(tester, 'Paste a message');
+      final pasted = (_json('handover/data/cases.json')['pasted']
+          as Map<String, dynamic>);
+      final want = pasted['expect'] as Map<String, dynamic>;
+      await tester.enterText(
+        find.byType(EditableText),
+        pasted['text'] as String,
+      );
+      await tester.tap(find.text('Read it'));
+      await _until(
+        tester,
+        () => store.entries.length == 2 && !store.reloading,
+      );
+      expect(store.messages.single.origin, MessageOrigin.pasted);
+      final fromPaste =
+          store.entries.firstWhere((e) => e.source == EntrySource.sms);
+      expect(fromPaste.kind, want['kind']);
+      expect(fromPaste.amountMinor, want['amountMinor']);
+      expect(fromPaste.occurredAt, _ms(want['at'] as String));
+      final wallet =
+          store.accounts.firstWhere((a) => a.id == fromPaste.accountId);
+      expect(wallet.name, want['provider']);
+      expect(store.accountBalanceMinor(wallet), want['balanceMinor']);
+
+      // 3. A statement for that wallet. The phone's own file picker is not
+      // part of this test: screen 27 opens with the file's text, as it does
+      // once a file is chosen. 250.00 out, the day after.
+      tester.state<NavigatorState>(find.byType(Navigator).first).push(
+            PageRouteBuilder<void>(
+              pageBuilder: (_, __, ___) => StatementImportScreen(
+                store: store,
+                account: wallet,
+                fileName: 'statement.csv',
+                csvText: 'Date,Details,Out,In,Charge,Balance,Reference\n'
+                    '2026-12-21 12:00,Payment BOOK SHOP,250.00,,0.00,'
+                    '6617.30,STMT001\n',
+              ),
+            ),
+          );
+      await tester.pumpAndSettle();
+      expect(find.text('BOOK SHOP'), findsOneWidget);
+      await tester.tap(find.text('Add 1 entry'));
+      await _until(
+        tester,
+        () => store.entries.length == 3 && !store.reloading,
+      );
+      final fromFile =
+          store.entries.firstWhere((e) => e.source == EntrySource.statement);
+      expect(fromFile.kind, EntryKind.spend);
+      expect(fromFile.amountMinor, 25000);
+      expect(fromFile.party, 'BOOK SHOP');
+      expect(fromFile.accountId, wallet.id);
+      // 6,867.30 - 250.00, as the file says.
+      expect(store.accountBalanceMinor(wallet), 661730);
+      // The inbox was never asked for again, and nothing was read from it:
+      // the two messages kept are the pasted one and the statement's row.
+      expect(access.asked, 1);
+      expect(
+        store.messages.map((m) => m.origin).toSet(),
+        {MessageOrigin.pasted, MessageOrigin.statement},
+      );
+      expect(store.messages.length, 2);
     });
   });
 

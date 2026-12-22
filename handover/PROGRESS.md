@@ -35,7 +35,7 @@ Next action: none for the agent. Every milestone is done. What is left is under
 | M15 Savings, credit, work | done | 553e051 | 96 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=96 (min=93); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` | Wired `savings` ("Put away") and `credit` ("You owe", including Fuliza shared-reference borrow + access fee + repayment) and `work`/`personal` purse accounts (`Pochi`) through `entryDeltaForAccount`, `InboxSyncService`, `LedgerStore` (`putAwayMinor`, `creditOwedMinor`), Home, Ledger, and Reports chips. `test/m15_savings_credit_work_test.dart` verifies every single key of `markets.json` `kenyaWeek.expect`, Fuliza 2 entries with shared reference `UL21GH78IJ`, purse chip identities (`All == no chips`, `Personal + Work == All`), and Screen 31 golden (`31_home_kenya.png`). |
 | M16 Worth a look | done | adca30a | 100 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=100 (min=96); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` | Built pure-Dart `lib/ledger/questions.dart` (`charge_higher` with all 4 conditions + usual fee formula, `paid_twice` within 10 min keeping both entries, `price_changed` after 3+ equal amounts, and provider message text builder containing only provider, refs, times, and amount), and Screen 30 (`question_screen.dart` covering Paid twice + Charge higher + Price changed siblings). `test/m16_worth_a_look_test.dart` verifies `cases.json` `chargeCheck`, `paidTwice`, `priceChange`, zero questions on demo month & Kenya week, tiered small-payment quiet rule, provider text isolation, and Screen 30 golden (`30_paid_twice.png`). |
 | M17 The year, and days covered | done | eaf91bd | 104 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=104 (min=100); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` | Built Screen 29 (`lib/screens/year_screen.dart` with fiscal year chips, single-column reconciled statement, "Balance on any date" screen `BalanceOnDateScreen`, tax disclaimer, Spreadsheet/PDF buttons), wired Year row from Trend and `daysCovered` onto Coming up (13) and Trend (21). `test/m17_year_days_covered_test.dart` verifies `demo-month.json` `expect.year` (rows add up to `closingMinor`), `expect.balanceOn` (`2026-09-30` & `2026-11-30`), `expect.daysCovered` (45 days), fiscal year starts for all 7 countries, 2-month vs 3-month days-covered threshold, and Screen 29 golden (`29_year.png`). |
-| M18 What this app can do, and release | done | d9b916d, a73eac8 | 195 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=195 (min=192); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` / `flutter build appbundle --release`: `Built build\app\outputs\bundle\release\app-release.aab (136.1MB)` | Screen 28 (`what_app_can_do_screen.dart`) reads the permission list and the signature through `lib/platform/proof_source.dart` each time it opens. `test/m18_proof_release_test.dart` uses the fake source: the screen lists what the fake returns, shows an unknown permission by its own name, says the app can use the internet only when `INTERNET` is in the list, and its counts equal the counters in `settings`. Goldens 24 to 31 are in `test/goldens/`. Version `2.1.0+5`. README, `docs/` and `play/listing.md` written as `07` says, with `RELEASED = False` and `PLAY_URL = ""`. No release was published: `android/key.properties` is absent, so the APK and the bundle are signed with the debug key. M18 was done by a second executor, which also checked M0 to M17 against the handover and changed a good deal. See "M18: what was found and changed" below. |
+| M18 What this app can do, and release | done | d9b916d, a73eac8, ed52d01 | 204 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=204 (min=204); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` / `flutter build appbundle --release`: `Built build\app\outputs\bundle\release\app-release.aab (136.1MB)` | Screen 28 (`what_app_can_do_screen.dart`) reads the permission list and the signature through `lib/platform/proof_source.dart` each time it opens. `test/m18_proof_release_test.dart` uses the fake source: the screen lists what the fake returns, shows an unknown permission by its own name, says the app can use the internet only when `INTERNET` is in the list, and its counts equal the counters in `settings`. Goldens 24 to 31 are in `test/goldens/`. Version `2.1.0+5`. README, `docs/` and `play/listing.md` written as `07` says, with `RELEASED = False` and `PLAY_URL = ""`. No release was published: `android/key.properties` is absent, so the APK and the bundle are signed with the debug key. M18 was done by a second executor, which also checked M0 to M17 against the handover and changed a good deal. See "M18: what was found and changed" below. |
 
 ## M18: what was found and changed
 M18 was done by a second executor after the first ran out of usage. Before
@@ -77,8 +77,8 @@ and that is said below.
   same. `test/ingest_speed_test.dart` times the whole path, reader to
   database, for 20,000 made-up messages: 10.8 seconds alone and 15.6 seconds
   inside the gate, against the limit of 30.
-- Rules from answers, the last part of `04` that was not built, came in the
-  commit after `a73eac8`. After an answer that makes a rule, Review offers
+- Rules from answers, the last part of `04` that was not built, came in
+  `ed52d01`. After an answer that makes a rule, Review offers
   once: "Also use this for 6 earlier entries?" It is not drawn, so it is a
   sheet with the question, "Not now" and "Yes, use it". The earlier entries
   are the ones the new rule would have read another way: the one entry of
@@ -92,6 +92,20 @@ and that is said below.
   layout, name and way with another kind or person. A changed category does
   not count: Review never asks for one, so a rule's category is the app's own
   guess. An answer that agrees with a rule already kept makes no second rule.
+- "Change kind" in the Ledger's hold menu is a sheet now. Before, it turned
+  spending into a move and anything else into spending, so money that came in
+  could be made into money that went out. The sheet is not drawn, so it is
+  built from Review's parts: a chip for each kind Review offers for money
+  going the same way, the other account when it is a move, and Save. The
+  amount, the day and the account the message speaks of stay. A kind with a
+  person finds or makes the person from the entry's name. A move that was
+  read from the receiving account's message is still money that came in.
+- Home said "about every 31 days" for a payment Coming up called "Every 30
+  days or so". Both now round the days the same way.
+- Screen 27 said "That file could not be read as a statement" for every file
+  it refused. A file with no header row now gets its own line: "This file has
+  no header row. Its first row must name the columns". An empty file gets
+  "This file has no rows to read".
 - The store waits for a reload that is on its way before it closes the
   database, and that reload ends on the repositories it began with. Before,
   closing the store in the middle of one threw `database_closed`.
@@ -186,16 +200,54 @@ went into files that already existed.
 - 31: the grid is 10,000, 5,000, 0 and the line follows the fixture. The
   drawing shows 12,000, 8,000, 4,000 for a line the fixture does not give.
 
+### Tests made to check what their milestone asks
+The tests of M5, M14, M15 and M16 were read against `06-milestones.md`, one
+clause at a time. Where a test checked less than its clause, it was made to
+check all of it. No expected value was taken from the app's own output.
+- M5, the property test: each of the 500 months now loses every message in
+  turn except the last, not one message picked at random. `06` says "any one
+  message (except an account's last)". Under `02` and `04` the check lives
+  between two messages that print a balance, so the first printed balance is
+  where the account starts. Removing it leaves no pair with the missing entry
+  between them, and no gap. The test says so and checks it. Every other
+  message gives exactly one gap of its size.
+- M5, the edit three weeks back: the test now checks the size of the gap it
+  opens (410.00), its account, and that the payment lies between its two
+  balances. It only counted gaps before.
+- M14, pasted: the entry is on the one account of that provider, at the time
+  the message gives, the account stands at the printed balance at that time,
+  and nothing new waits in Review.
+- M14, statement: the booked entry's time, kind, amount, name and account
+  are checked, not only the row that was read.
+- M14, columns: a test maps four columns through the picker on screen 27,
+  adds the entry and checks it. A second test reads the line the screen shows
+  for a file with no header row.
+- M14, the three ways in: one test goes through the app with SMS blocked for
+  good. It reaches Home with "Start with cash only", adds an entry on screen
+  10, pastes the fixture's message from Settings, and adds a statement row on
+  screen 27. The phone's own file picker is not part of it: screen 27 is
+  opened with the file's text, as it is once a file is chosen.
+- M15: the opening total comes from the store. With no chips, every figure
+  equals `kenyaWeek.expect`. With one message for work added, Personal
+  equals `kenyaWeek.expect` in every figure, Work is that message alone, All
+  is the two together, and Personal plus Work equals All for all eleven
+  figures. It compared four before, and never with the fixture.
+- M16: a test taps "Yes, by mistake" on screen 30 and reads what reaches the
+  share sheet: both references, both times and the amount are there, and with
+  those taken out no digit is left. The older test read a builder in
+  `lib/ledger/questions.dart` that no screen calls. That builder and its test
+  are still there.
+
 ### Not built, or weaker than the handover asks
-- "Change kind" in the Ledger's hold menu only flips spend and move.
-- Search keywords are English only. Bangla digits are read.
-- Data from version 1 moves across with `BDT` as its currency.
-- Home would word a recharge as "about every 31 days", where Coming up says
-  "Every 30 days or so".
-- Some older tests check less than their milestone's text asks, in parts of
-  M5, M14, M15 and M16. They were left as they were. M9's speed test times
-  the reader alone, so `test/ingest_speed_test.dart` now times the whole
-  path.
+- Search keywords ("over", "under", "in november", "cash", "moved") are
+  English only, as `05` gives them, and its chips are in English. Bangla
+  digits are read.
+- Data from version 1 moves across with `BDT` as its currency. Version 1 was
+  for Bangladesh only.
+- No test taps the three purse chips on screen. They call
+  `setPurseFilter`, which the M15 test uses.
+- M5's "spent" and "moved" answers to a gap are tested by adding the entry
+  to the database, not by saving it on screen 10.
 
 ### Checks not run
 - The landing page at 768 px wide, and `bn.html` at any width. `index.html`
@@ -212,8 +264,17 @@ went into files that already existed.
   zipalign=ok; perms=[android.permission.READ_SMS,
   android.permission.USE_BIOMETRIC,
   bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION];
-  fixtures=ok; afterPush=skipped (no -AfterPush)`. `-AfterPush` on that commit
-  is not recorded here.
+  fixtures=ok; afterPush=skipped (no -AfterPush)`. After the push of
+  `a73eac8`, `pwsh tool/verify.ps1 -AfterPush` passed: `VERIFY PASS:
+  analyze=ok; tests=192 (min=192); apk=ok; zipalign=ok;
+  perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC,
+  bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION];
+  fixtures=ok; afterPush=ok`.
+- The gate passed on the tree of `ed52d01` before it was committed, with 195
+  tests. `-AfterPush` was not run on that commit. It is run on the one after
+  it, and that result is in the chat, since this file is part of the commit.
+- The statement screen's file picker, the share sheet and the inbox are the
+  phone's own. Tests reach them through fakes or stop at their edge.
 
 ## Layouts and countries left out
 - No built-in layout fails a sample. `test/markets_test.dart` checks every

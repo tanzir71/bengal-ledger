@@ -750,6 +750,8 @@ class AppStrings {
     'rule_offer_one': 'Also use this for 1 earlier entry?',
     'rule_offer_many': 'Also use this for {n} earlier entries?',
     'yes_use_it': 'Yes, use it',
+    'statement_no_header': 'This file has no header row. Its first row must name the columns',
+    'statement_no_rows': 'This file has no rows to read',
   };
 
   static const Map<String, String> bn = {
@@ -1442,5 +1444,7 @@ class AppStrings {
     'rule_offer_one': 'আগের ১টি লেখাতেও এটি ব্যবহার করব?',
     'rule_offer_many': 'আগের {n}টি লেখাতেও এটি ব্যবহার করব?',
     'yes_use_it': 'হ্যাঁ, করুন',
+    'statement_no_header': 'এই ফাইলে শিরোনামের সারি নেই। প্রথম সারিতে কলামের নাম থাকতে হবে',
+    'statement_no_rows': 'এই ফাইলে পড়ার মতো কোনো সারি নেই',
   };
 }

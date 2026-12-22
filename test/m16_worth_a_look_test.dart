@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'package:bengal_ledger/app/format.dart';
 import 'package:bengal_ledger/app/ledger_store.dart';
 import 'package:bengal_ledger/app/theme.dart';
 import 'package:bengal_ledger/data/inbox_sync.dart';
@@ -304,6 +306,108 @@ void main() {
       expect(msg, isNot(contains('3,622.30')));
       expect(msg, isNot(contains('2,842.30')));
       expect(msg, isNot(contains('83,761.80')));
+    });
+
+    // M16: "The text for the provider holds both references, both times and
+    // the amount, and no other number from the ledger." This is the text
+    // screen 30 hands to the phone's share sheet.
+    testWidgets('Screen 30 shares a text with both references, both times and the amount, and no other number', (tester) async {
+      tester.view.physicalSize = const Size(412, 892);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final demoRaw = File('handover/data/demo-month.json').readAsStringSync();
+      final store = (await tester.runAsync(() async {
+        final st = LedgerStore();
+        await st.init(demo: true, demoJsonOverride: demoRaw);
+        return st;
+      }))!;
+      addTearDown(() => tester.runAsync(store.disposeStore));
+
+      final pt = casesJson['paidTwice'] as Map<String, dynamic>;
+      final msgs = (pt['messages'] as List).cast<Map<String, dynamic>>();
+      final firstAt = DateTime.parse(msgs[0]['at'] as String).toLocal();
+      final secondAt = DateTime.parse(msgs[1]['at'] as String).toLocal();
+      // The two references are in the two messages themselves.
+      expect(msgs[0]['body'] as String, contains('DLN2CC22DD'));
+      expect(msgs[1]['body'] as String, contains('DLN2CC25GH'));
+
+      String? shared;
+      const channel = MethodChannel('dev.fluttercommunity.plus/share');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (call) async {
+          if (call.method == 'share') {
+            shared = (call.arguments as Map)['text'] as String?;
+          }
+          return 'shared';
+        },
+      );
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null));
+
+      await tester.pumpWidget(MaterialApp(
+        key: const ValueKey('s30_share'),
+        theme: LedgerTheme.light(),
+        home: PaidTwiceQuestionScreen(
+          store: store,
+          providerName: 'bKash',
+          party: (pt['expect'] as Map)['party'] as String,
+          amountMinor: (pt['expect'] as Map)['amountMinor'] as int,
+          minutesApart: (pt['expect'] as Map)['minutesApart'] as int,
+          firstTimeLabel: '',
+          firstTime: firstAt,
+          firstReference: 'DLN2CC22DD',
+          firstMessageBody: msgs[0]['body'] as String,
+          firstBalanceMinor: 362230,
+          secondTimeLabel: '',
+          secondTime: secondAt,
+          secondReference: 'DLN2CC25GH',
+          secondMessageBody: msgs[1]['body'] as String,
+          secondBalanceMinor: (pt['expect'] as Map)['balanceMinor'] as int,
+          index: 1,
+          totalCount: 2,
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Yes, by mistake'));
+      for (var i = 0; i < 100 && shared == null; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump();
+      }
+      expect(shared, isNotNull, reason: 'nothing reached the share sheet');
+      final text = shared!;
+
+      String when(DateTime at) =>
+          '${LedgerFormat.dayDate(at)}, ${LedgerFormat.time12h(at)}';
+      // 78000 minor units, as the screen writes them.
+      expect((pt['expect'] as Map)['amountMinor'], 78000);
+      final parts = [
+        'DLN2CC22DD',
+        'DLN2CC25GH',
+        when(firstAt),
+        when(secondAt),
+        '780.00',
+      ];
+      for (final part in parts) {
+        expect(text, contains(part), reason: part);
+      }
+      expect(text, contains('bKash'));
+      expect(text, contains('PATHAO'));
+      // The two times differ, and each is said once.
+      expect(when(firstAt), isNot(when(secondAt)));
+
+      // No other number: with those five taken out, no digit is left. A
+      // balance, a total or any other figure of the ledger would leave one.
+      var rest = text;
+      for (final part in parts) {
+        rest = rest.replaceAll(part, '');
+      }
+      expect(RegExp(r'\d').hasMatch(rest), isFalse, reason: rest);
     });
 
     testWidgets('Screen 30 Paid twice renders and matches golden', (tester) async {

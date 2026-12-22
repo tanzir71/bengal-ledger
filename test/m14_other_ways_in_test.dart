@@ -15,6 +15,8 @@ import 'package:bengal_ledger/parsing/packs/packs.dart';
 import 'package:bengal_ledger/screens/home_screen.dart';
 import 'package:bengal_ledger/screens/statement_import_screen.dart';
 
+import 'support/settle.dart';
+
 Future<LedgerStore> _freshDemoStore() async {
   final raw = File('handover/data/demo-month.json').readAsStringSync();
   final store = LedgerStore();
@@ -57,8 +59,31 @@ void main() {
       expect(exp['askWhichAccount'], isFalse);
 
       // Ingest pasted message (extracting date/time from body)
+      final entriesBefore = store.entries.length;
+      final waitingBefore = store.reviewItems.length;
       final ok = await store.ingestPastedMessage(body: text);
       expect(ok, isTrue);
+
+      // `askWhichAccount` is false: with no account named, the entry is on
+      // the one account of that provider, at the time the message gives, and
+      // nothing new waits for an answer.
+      expect(store.entries.length, entriesBefore + 1);
+      expect(store.reviewItems.length, waitingBefore);
+      final booked = store.entries.firstWhere(
+        (e) => e.amountMinor == exp['amountMinor'] && e.party == 'FOOD COURT',
+      );
+      expect(booked.kind, exp['kind']);
+      expect(booked.accountId, bkash.id);
+      expect(
+        booked.occurredAt,
+        DateTime.parse(exp['at'] as String).millisecondsSinceEpoch,
+      );
+      // At that time the account stood at what the message prints. Later
+      // messages have moved it on since.
+      expect(
+        store.accountBalanceMinor(bkash, asOfMs: booked.occurredAt),
+        exp['balanceMinor'],
+      );
 
       final openBkashGaps = store.computedChecks
           .where((c) => c.accountId == bkash.id && c.state == CheckState.open)
@@ -113,6 +138,15 @@ void main() {
       // Verify source == 'statement'
       final importedEntry = store.entries.firstWhere((e) => e.reference == expNew['reference']);
       expect(importedEntry.source, expNew['source']);
+      // The entry that was booked, not only the row that was read.
+      expect(importedEntry.kind, expNew['kind']);
+      expect(importedEntry.amountMinor, expNew['amountMinor']);
+      expect(importedEntry.party, expNew['party']);
+      expect(importedEntry.accountId, bkash.id);
+      expect(
+        importedEntry.occurredAt,
+        DateTime.parse(expNew['at'] as String).millisecondsSinceEpoch,
+      );
 
       // Verify gap closed (0), Spent == spentAfterMinor, balance == balanceAfterMinor
       final openGapsAfter = store.computedChecks
@@ -296,6 +330,109 @@ void main() {
       expect(find.text('Accounts'), findsOneWidget);
 
       await tester.runAsync(() => store.disposeStore());
+    });
+
+    testWidgets(
+        'Screen 27: a file whose columns the app cannot name works after the '
+        'user maps them', (tester) async {
+      tester.view.physicalSize = const Size(412, 892);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final store = (await tester.runAsync(_freshDemoStore))!;
+      addTearDown(() => tester.runAsync(store.disposeStore));
+      final bkash = store.accounts.firstWhere((a) => a.name == 'bKash');
+      final entriesBefore = store.entries.length;
+
+      await tester.pumpWidget(MaterialApp(
+        key: const ValueKey('s27_map'),
+        theme: LedgerTheme.light(),
+        home: StatementImportScreen(
+          store: store,
+          account: bkash,
+          fileName: 'custom.csv',
+          // The balance first and the date last, under names that say
+          // nothing: 50.00 for tea on 22 December.
+          csvText: 'ColD,RefCode,ColC,ColB,ColA\n'
+              '4352.30,NEWREF99,50.00,Payment TEA STALL,2026-12-22 10:00\n',
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      // Before the user says which column is which, nothing can be added.
+      expect(find.text('TEA STALL'), findsNothing);
+      expect(find.text('Add 1 entry'), findsNothing);
+
+      Future<void> map(String row, String header) async {
+        await tester.ensureVisible(find.text(row));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(row));
+        await tester.pumpAndSettle();
+        await tester.tap(find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text(header),
+        ));
+        await tester.pumpAndSettle();
+      }
+
+      await map('Date and time', 'ColA');
+      await map('What it was', 'ColB');
+      await map('Money out', 'ColC');
+      await map('Balance after', 'ColD');
+
+      expect(find.text('TEA STALL'), findsOneWidget);
+      expect(find.text('50.00'), findsOneWidget);
+      await tester.ensureVisible(find.text('Add 1 entry'));
+      await tester.pumpAndSettle();
+      await tapAndSettle(tester, store, find.text('Add 1 entry'));
+
+      expect(store.entries.length, entriesBefore + 1);
+      final added = store.entries.firstWhere((e) => e.party == 'TEA STALL');
+      expect(added.kind, EntryKind.spend);
+      expect(added.amountMinor, 5000);
+      expect(added.accountId, bkash.id);
+      expect(added.source, EntrySource.statement);
+      expect(
+        added.occurredAt,
+        DateTime.parse('2026-12-22T10:00:00+06:00').millisecondsSinceEpoch,
+      );
+    });
+
+    testWidgets(
+        'Screen 27: a file with no header row is refused, and the line says so',
+        (tester) async {
+      tester.view.physicalSize = const Size(412, 892);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final store = (await tester.runAsync(_freshDemoStore))!;
+      addTearDown(() => tester.runAsync(store.disposeStore));
+      final bkash = store.accounts.firstWhere((a) => a.name == 'bKash');
+      final entriesBefore = store.entries.length;
+
+      await tester.pumpWidget(MaterialApp(
+        key: const ValueKey('s27_no_header'),
+        theme: LedgerTheme.light(),
+        home: StatementImportScreen(
+          store: store,
+          account: bkash,
+          fileName: 'no_header.csv',
+          csvText: '2026-12-20 14:10,320.00,0.00,6867.30\n'
+              '2026-12-21 19:45,2000.00,5.00,4862.30\n',
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          'This file has no header row. Its first row must name the columns',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Add '), findsNothing);
+      expect(store.entries.length, entriesBefore);
     });
 
     testWidgets('Screen 27 Bring in a statement renders exact preview and matches golden', (tester) async {

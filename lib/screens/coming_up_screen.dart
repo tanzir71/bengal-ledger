@@ -596,7 +596,7 @@ class _ComingUpScreenState extends State<ComingUpScreen> {
         return s.t('how_changed');
       case 'every_days':
         return s.format('how_every_days', {
-          'count': n(_roundDays(item.basisCount ?? 30)),
+          'count': n(LedgerFormat.roundDays(item.basisCount ?? 30)),
         });
       default:
         final day = _ordinal(item.basisDay ?? item.date.day, s, bn);
@@ -612,11 +612,6 @@ class _ComingUpScreenState extends State<ComingUpScreen> {
             : s.format('how_monthly', {'day': day, 'count': n(count)});
     }
   }
-
-  /// "Every 30 days or so": from 20 days up the gap is said to the nearest
-  /// five, since a month is 30 or 31 days long.
-  static int _roundDays(int days) =>
-      days < 20 ? days : ((days + 2) ~/ 5) * 5;
 
   /// "2nd", "13th". Bangla writes the number alone.
   static String _ordinal(int day, AppStrings s, bool bn) {
