@@ -67,7 +67,7 @@ class _CustomSendersScreenState extends State<CustomSendersScreen> {
                 Padding(
                   padding: const EdgeInsets.all(16.0),
                   child: Text(
-                    'Add senders (e.g., bKash, MyBank) that the app should always consider as transaction SMS.',
+                    'Add senders (for example your bank or wallet) that the app should always read as transactions.',
                     style: TextStyle(color: Colors.grey[700]),
                   ),
                 ),

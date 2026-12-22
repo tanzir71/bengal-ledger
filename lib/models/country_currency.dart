@@ -1,9 +1,13 @@
+import '../parsing/packs/packs.dart';
+
 class CountryCurrency {
+  final String id;
   final String name;
   final String code;
   final String symbol;
 
   const CountryCurrency({
+    required this.id,
     required this.name,
     required this.code,
     required this.symbol,
@@ -11,34 +15,36 @@ class CountryCurrency {
 
   String get displayName => '$name ($code)';
 
-  static const List<CountryCurrency> supportedCountries = [
-    CountryCurrency(name: 'Bangladesh', code: 'BDT', symbol: '৳'),
-    CountryCurrency(name: 'India', code: 'INR', symbol: '₹'),
-    CountryCurrency(name: 'Pakistan', code: 'PKR', symbol: 'Rs'),
-    CountryCurrency(name: 'Philippines', code: 'PHP', symbol: '₱'),
-    CountryCurrency(name: 'Nigeria', code: 'NGN', symbol: '₦'),
-    CountryCurrency(name: 'Kenya', code: 'KES', symbol: 'KSh'),
-    CountryCurrency(name: 'South Africa', code: 'ZAR', symbol: 'R'),
-  ];
+  static List<CountryCurrency> get supportedCountries => PackRegistry.all
+      .map((p) => CountryCurrency(
+            id: p.id,
+            name: p.country,
+            code: p.currency,
+            symbol: p.showSign,
+          ))
+      .toList();
 
   static CountryCurrency fromDisplayName(String displayName) {
-    return supportedCountries.firstWhere(
+    final all = supportedCountries;
+    return all.firstWhere(
       (c) => c.displayName.toLowerCase() == displayName.toLowerCase(),
-      orElse: () => supportedCountries[0],
+      orElse: () => all.first,
     );
   }
 
   static CountryCurrency fromCode(String code) {
-    return supportedCountries.firstWhere(
+    final all = supportedCountries;
+    return all.firstWhere(
       (c) => c.code.toUpperCase() == code.toUpperCase(),
-      orElse: () => supportedCountries[0],
+      orElse: () => all.first,
     );
   }
-  
+
   static CountryCurrency fromCountryName(String countryName) {
-    return supportedCountries.firstWhere(
+    final all = supportedCountries;
+    return all.firstWhere(
       (c) => c.name.toLowerCase() == countryName.toLowerCase(),
-      orElse: () => supportedCountries[0],
+      orElse: () => all.first,
     );
   }
 }
