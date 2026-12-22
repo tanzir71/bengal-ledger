@@ -99,12 +99,9 @@ int entryDeltaForAccount(
   String accountType = 'bank',
 }) {
   if (accountType == 'credit') {
-    if (entry.accountId == accountId) {
+    if (entry.accountId == accountId || entry.toAccountId == accountId) {
       if (entry.kind == 'borrowed') return entry.amountMinor + entry.feeMinor;
       if (entry.kind == 'repaid') return -entry.amountMinor;
-    }
-    if (entry.toAccountId == accountId && entry.kind == 'repaid') {
-      return -entry.amountMinor;
     }
     return 0;
   }
@@ -115,8 +112,14 @@ int entryDeltaForAccount(
       case 'income':
       case 'refund':
       case 'paid_back':
-      case 'borrowed':
         delta += entry.amountMinor - entry.feeMinor;
+        break;
+      case 'borrowed':
+        // When borrowed from a credit account (toAccountId set), access fee is
+        // added to what is owed on the credit account rather than deducted from the wallet.
+        delta += entry.toAccountId != null
+            ? entry.amountMinor
+            : (entry.amountMinor - entry.feeMinor);
         break;
       case 'spend':
       case 'saving':

@@ -221,8 +221,9 @@ class InboxSyncService {
       final currency = reading.currency ?? reader.primaryPack.currency;
       final providerName = reading.provider ?? sms.sender;
       final accType = reading.accountType ?? AccountType.bank;
-      final mask = reading.accountMask ?? providerName;
-      final accName = reading.accountName ?? providerName;
+      final mask = reading.subAccountName ?? reading.accountMask ?? providerName;
+      final accName = reading.subAccountName ?? reading.accountName ?? providerName;
+      final accPurse = reading.subAccountPurse ?? Purse.personal;
       final isUnknownAccount = reading.ask == AskReason.whoseAccount;
 
       Account? account;
@@ -234,9 +235,10 @@ class InboxSyncService {
           // Also try matching an existing account by provider & name (e.g. demo-month pre-seeded DBBL)
           final allAccs = await repos.accounts.listAll();
           final byName = allAccs.where(
-            (a) =>
-                a.provider.toLowerCase() == providerName.toLowerCase() ||
-                a.name.toLowerCase() == accName.toLowerCase(),
+            (a) => reading.subAccountName != null
+                ? a.name.toLowerCase() == accName.toLowerCase()
+                : (a.provider.toLowerCase() == providerName.toLowerCase() ||
+                    a.name.toLowerCase() == accName.toLowerCase()),
           );
           if (byName.isNotEmpty) {
             account = byName.first;
@@ -248,6 +250,7 @@ class InboxSyncService {
               type: accType,
               currency: currency,
               state: AccountState.active,
+              purse: accPurse,
               balanceStepMinor: reading.balanceStepMinor,
             ));
           }
@@ -499,6 +502,30 @@ class InboxSyncService {
       } else if (reading.isFromCash) {
         fromAccountId = cash.id;
         toAccountId = account?.id;
+      } else if (reading.secondaryAccountName != null &&
+          reading.secondaryAccountType != null) {
+        final secAcc = await _ensureSubAccount(
+          name: reading.secondaryAccountName!,
+          type: reading.secondaryAccountType!,
+          currency: currency,
+        );
+        toAccountId = secAcc.id;
+      } else if (reading.kind == EntryKind.borrowed &&
+          reading.fromProvider != null) {
+        final creditAcc = await _ensureSubAccount(
+          name: reading.fromProvider!,
+          type: AccountType.credit,
+          currency: currency,
+        );
+        toAccountId = creditAcc.id;
+      } else if (reading.kind == EntryKind.repaid &&
+          reading.toProvider != null) {
+        final creditAcc = await _ensureSubAccount(
+          name: reading.toProvider!,
+          type: AccountType.credit,
+          currency: currency,
+        );
+        toAccountId = creditAcc.id;
       }
 
       final category = reading.categoryHint ??
@@ -519,6 +546,7 @@ class InboxSyncService {
           occurredAt: sms.receivedAtMs,
           reference: reading.reference,
           source: EntrySource.sms,
+          purse: account?.purse ?? Purse.personal,
           createdAt: clock,
           updatedAt: clock,
         ),
@@ -573,6 +601,26 @@ class InboxSyncService {
   }
 
   final List<_PendingReviewTransfer> _pendingReviewOutflows = [];
+
+  Future<Account> _ensureSubAccount({
+    required String name,
+    required String type,
+    required String currency,
+  }) async {
+    final allAccs = await repos.accounts.listAll();
+    final match = allAccs.where(
+      (a) => a.name.toLowerCase() == name.toLowerCase(),
+    );
+    if (match.isNotEmpty) return match.first;
+    return repos.accounts.upsert(Account(
+      provider: name,
+      mask: name,
+      name: name,
+      type: type,
+      currency: currency,
+      state: AccountState.active,
+    ));
+  }
 
   Future<({int? lastStatedMinor, int? lastStatedAtMs, int? lastStatedMsgId, int countedSinceMinor, bool hasOpenGap})>
       _accountBalanceContext(

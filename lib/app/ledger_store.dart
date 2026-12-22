@@ -577,6 +577,33 @@ class LedgerStore extends ChangeNotifier {
     return sum;
   }
 
+  /// Latest balance of every active savings account (outside Total balance).
+  int get putAwayMinor {
+    int sum = 0;
+    for (final a in activeAccounts) {
+      if (a.currency != _primaryPack.currency) continue;
+      if (_purseFilter != 'all' && a.purse != _purseFilter) continue;
+      if (a.type == AccountType.savings) {
+        sum += accountBalanceMinor(a);
+      }
+    }
+    return sum;
+  }
+
+  /// Total owed to credit providers (outside Total balance).
+  int get creditOwedMinor {
+    int sum = 0;
+    for (final a in activeAccounts) {
+      if (a.currency != _primaryPack.currency) continue;
+      if (_purseFilter != 'all' && a.purse != _purseFilter) continue;
+      if (a.type == AccountType.credit) {
+        final owed = accountBalanceMinor(a);
+        if (owed > 0) sum += owed;
+      }
+    }
+    return sum;
+  }
+
   Future<void> disposeStore() async {
     await _ldb?.close();
     _ldb = null;

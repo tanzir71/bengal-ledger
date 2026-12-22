@@ -260,6 +260,29 @@ class _LedgerScreenState extends State<LedgerScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(s.t('tab_ledger'), style: LedgerTokens.title(p.ink)),
+                if (store.hasWorkItems) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      LedgerChip(
+                        label: s.t('purse_all'),
+                        selected: store.purseFilter == 'all',
+                        onTap: () => store.setPurseFilter('all'),
+                      ),
+                      LedgerChip(
+                        label: s.t('purse_personal'),
+                        selected: store.purseFilter == Purse.personal,
+                        onTap: () => store.setPurseFilter(Purse.personal),
+                      ),
+                      LedgerChip(
+                        label: s.t('purse_work'),
+                        selected: store.purseFilter == Purse.work,
+                        onTap: () => store.setPurseFilter(Purse.work),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 8),
                 // Filter chips row
                 SingleChildScrollView(
