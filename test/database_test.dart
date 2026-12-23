@@ -1,10 +1,19 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:bengal_ledger/app/ledger_store.dart';
 import 'package:bengal_ledger/data/fingerprint.dart';
+import 'package:bengal_ledger/data/inbox_sync.dart';
 import 'package:bengal_ledger/data/ledger_database.dart';
 import 'package:bengal_ledger/data/models.dart';
 import 'package:bengal_ledger/data/repositories.dart';
+import 'package:bengal_ledger/parsing/message_reader.dart';
+import 'package:bengal_ledger/parsing/packs/packs.dart';
+import 'package:bengal_ledger/platform/inbox_source.dart';
+
+import 'baseline/v1_reader.dart';
+import 'support/version1_ledger.dart';
 
 void main() {
   setUpAll(() {
@@ -592,6 +601,412 @@ void main() {
         expect(senders, hasLength(1));
       } finally {
         await raw.close();
+      }
+    });
+  });
+
+  // `03`, "Moving version 1 data". The ledger here is the December of
+  // `handover/data/demo-month.json` as version 1 kept it: every message is
+  // read by version 1's own reader, copied unchanged in `test/baseline/`,
+  // and written as version 1 wrote a row.
+  group('A version 1 ledger, updated', () {
+    late Directory tempDir;
+    late Map<String, dynamic> demo;
+    late List<Map<String, dynamic>> december;
+
+    setUp(() async {
+      tempDir = await Directory.systemTemp.createTemp('bl_v1_update_');
+      demo = jsonDecode(
+        File('handover/data/demo-month.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      december = [
+        ...(demo['messages'] as List).cast<Map<String, dynamic>>(),
+        // Version 1 kept these two as spending. See fault 4 in `01`.
+        ...(demo['mustBeIgnored'] as List).cast<Map<String, dynamic>>(),
+      ];
+    });
+
+    tearDown(() async {
+      if (tempDir.existsSync()) await tempDir.delete(recursive: true);
+    });
+
+    int atMs(Map<String, dynamic> m) =>
+        DateTime.parse(m['at'] as String).millisecondsSinceEpoch;
+
+    // The rows and the file are as version 1 wrote them: see
+    // test/support/version1_ledger.dart.
+    Future<String> version4File(
+      List<Map<String, Object?>> rows, {
+      String selectedCountry = 'Bangladesh (BDT)',
+      List<String> customSenders = const [],
+    }) =>
+        writeVersion4File(
+          tempDir,
+          rows,
+          selectedCountry: selectedCountry,
+          customSenders: customSenders,
+        );
+
+    /// The entry a message is linked to, whatever its state.
+    Future<LedgerEntry> entryOf(LedgerDatabase ldb, Map<String, dynamic> m) async {
+      final rows = await ldb.db.rawQuery(
+        'SELECT e.* FROM entries e '
+        'INNER JOIN entry_messages em ON em.entry_id = e.id '
+        'INNER JOIN messages msg ON msg.id = em.message_id '
+        'WHERE msg.sender = ? AND msg.body = ?',
+        [m['sender'], m['body']],
+      );
+      expect(rows, hasLength(1), reason: '${m['sender']} ${m['at']}');
+      return LedgerEntry.fromMap(rows.first);
+    }
+
+    InboxSyncService scanOf(LedgerDatabase ldb, List<InboxSms> inbox) =>
+        InboxSyncService(
+          repos: LedgerRepositories(ldb),
+          inboxSource: FakeInboxSource(inbox),
+          reader: MessageReader(
+            primaryPack: PackRegistry.bangladesh,
+            activePacks: [PackRegistry.bangladesh],
+          ),
+        );
+
+    // The phone's inbox gives the time to the millisecond. Version 1 kept
+    // it to the second.
+    InboxSms inInbox(Map<String, dynamic> m) => InboxSms(
+          sender: m['sender'] as String,
+          body: m['body'] as String,
+          receivedAtMs: atMs(m) + 437,
+        );
+
+    test('each row goes through the new reader: own money, refunds and direction are put right, and nothing is lost', () async {
+      final dbPath = await version4File([
+        for (final m in december) asVersion1Kept(m),
+      ]);
+      final ldb = await LedgerDatabase.openAtPath(dbPath);
+      try {
+        final repos = LedgerRepositories(ldb);
+        final accounts = await repos.accounts.listAll();
+        Account account(String name) =>
+            accounts.firstWhere((a) => a.name == name);
+        final dbbl = account('DBBL');
+        final bkash = account('bKash');
+        final cash = accounts.firstWhere((a) => a.type == AccountType.cash);
+
+        // Every message version 1 kept is still there, on an entry that is
+        // not deleted, and every amount version 1 found is still the amount.
+        expect(await ldb.db.query('messages'), hasLength(december.length));
+        for (final m in december) {
+          final v1 = v1ParseMessage(
+            sender: m['sender'] as String,
+            body: m['body'] as String,
+          )!;
+          final entry = await entryOf(ldb, m);
+          expect(entry.deletedAt, isNull);
+          expect(
+            entry.amountMinor,
+            MoneyMinor.parse(v1.amount.toString()),
+            reason: '${m['sender']} ${m['at']}',
+          );
+        }
+
+        final byAt = {for (final m in december) m['at'] as String: m};
+        Future<LedgerEntry> at(String when) => entryOf(ldb, byAt[when]!);
+
+        // `04`, "Bank to wallet, cash in, cash out, ATM: own money". The
+        // bank's message and the wallet's are one move, as fault 6 asks.
+        for (final pair in [
+          ['2026-12-01T18:20:00+06:00', '2026-12-01T18:21:00+06:00', 1000000],
+          ['2026-12-13T10:20:00+06:00', '2026-12-13T10:21:00+06:00', 600000],
+        ]) {
+          final out = await at(pair[0] as String);
+          final into = await at(pair[1] as String);
+          expect(into.id, out.id, reason: 'one entry for both messages');
+          expect(out.kind, EntryKind.move);
+          expect(out.accountId, dbbl.id);
+          expect(out.toAccountId, bkash.id);
+          expect(out.amountMinor, pair[2]);
+        }
+        final cashOut = await at('2026-12-04T17:40:00+06:00');
+        expect(cashOut.kind, EntryKind.move);
+        expect(cashOut.accountId, bkash.id);
+        expect(cashOut.toAccountId, cash.id);
+        final atm = await at('2026-12-12T12:48:00+06:00');
+        expect(atm.kind, EntryKind.move);
+        expect(atm.accountId, dbbl.id);
+        expect(atm.toAccountId, cash.id);
+
+        final live = await repos.entries.listActive();
+        // Two pairs of rows became one entry each.
+        expect(live, hasLength(december.length - 2));
+        final expectMonth = demo['expect'] as Map<String, dynamic>;
+        final moves = live.where((e) => e.kind == EntryKind.move).toList();
+        expect(moves, hasLength(4));
+        expect(
+          moves.fold<int>(0, (sum, e) => sum + e.amountMinor),
+          expectMonth['movedMinor'],
+        );
+        // The charges the messages print, which version 1 never kept.
+        expect(
+          live.fold<int>(0, (sum, e) => sum + e.feeMinor),
+          expectMonth['chargesMinor'],
+        );
+
+        // "Cashback: in, then refund, in. It lowers spending."
+        final cashback = await at('2026-12-18T14:26:00+06:00');
+        expect(cashback.kind, EntryKind.refund);
+        expect(
+          -cashback.amountMinor,
+          (expectMonth['categoriesMinor'] as Map)['Cashback'],
+        );
+        expect(live.where((e) => e.kind == EntryKind.refund), hasLength(1));
+
+        // "bKash Received Recharge request: in, then out."
+        final recharge = await at('2026-12-09T08:55:00+06:00');
+        expect(recharge.kind, EntryKind.spend);
+        expect(recharge.accountId, bkash.id);
+
+        // What the new reader would ask about stays as version 1 had it.
+        for (final kept in [
+          ['2026-12-02T09:30:00+06:00', EntryKind.spend],
+          ['2026-12-05T19:22:00+06:00', EntryKind.spend],
+          ['2026-12-15T09:00:00+06:00', EntryKind.spend],
+          ['2026-12-17T16:12:00+06:00', EntryKind.income],
+          // An offer and a code. The new reader keeps neither, and the
+          // update takes nothing out of the user's ledger by itself.
+          ['2026-12-19T09:00:00+06:00', EntryKind.spend],
+          ['2026-12-21T19:44:00+06:00', EntryKind.spend],
+        ]) {
+          final entry = await at(kept[0]);
+          expect(entry.kind, kept[1], reason: kept[0]);
+          expect(entry.source, EntrySource.old, reason: kept[0]);
+        }
+
+        // What was changed is counted, for the line shown once.
+        expect(await repos.settings.get('v4_reclassified_moves'), '4');
+        expect(await repos.settings.get('v4_reclassified_refunds'), '1');
+        expect(await repos.settings.get('v4_reclassified_direction'), '1');
+        final changedIds = (await repos.settings.get('v4_reclassified_ids'))!
+            .split(',')
+            .map(int.parse)
+            .toSet();
+        expect(changedIds, {
+          ...moves.map((e) => e.id!),
+          cashback.id!,
+          recharge.id!,
+        });
+
+        // Nothing waits in Review: every amount agreed.
+        expect(await repos.messages.listByState(MessageState.review), isEmpty);
+      } finally {
+        await ldb.close();
+      }
+    });
+
+    test('the next scan attaches inbox messages to the old rows and books none of them twice', () async {
+      final dbPath = await version4File([
+        for (final m in december) asVersion1Kept(m),
+      ]);
+      final ldb = await LedgerDatabase.openAtPath(dbPath);
+      try {
+        final repos = LedgerRepositories(ldb);
+        final before = await repos.entries.listActive();
+
+        // One message more than version 1 had: it came after the update.
+        final later = {
+          'sender': 'bKash',
+          'at': '2026-12-22T13:10:00+06:00',
+          'body': 'Payment Tk 120.00 to FOODPANDA successful. Fee Tk 0.00. '
+              'Balance Tk 4,282.30. TrxID DLM7AA11BB at 22/12/2026 13:10',
+        };
+        final inbox = [
+          for (final m in december) inInbox(m),
+          inInbox(later),
+        ];
+        final nowMs = DateTime.parse(demo['now'] as String).millisecondsSinceEpoch;
+        final scan = scanOf(ldb, inbox);
+        await scan.syncInbox(nowMs: nowMs);
+
+        final after = await repos.entries.listActive();
+        expect(after, hasLength(before.length + 1));
+        expect(
+          after.map((e) => e.id).toSet().containsAll(before.map((e) => e.id)),
+          isTrue,
+        );
+        final added = after.firstWhere(
+          (e) => !before.any((b) => b.id == e.id),
+        );
+        expect(added.amountMinor, 12000);
+        expect(added.party, 'FOODPANDA');
+
+        // Each old row now holds its message as the inbox has it: the time
+        // to the millisecond, and the fingerprint `03` gives.
+        expect(await ldb.db.query('messages'), hasLength(december.length + 1));
+        for (final m in december) {
+          final sms = inInbox(m);
+          final stored = await repos.messages.getByFingerprint(
+            inboxFingerprint(
+              sender: sms.sender,
+              receivedAtMs: sms.receivedAtMs,
+              body: sms.body,
+            ),
+          );
+          expect(stored, isNotNull, reason: '${m['sender']} ${m['at']}');
+          expect(stored!.receivedAt, sms.receivedAtMs);
+        }
+        expect(await repos.messages.listByState(MessageState.review), isEmpty);
+        expect(
+          await repos.messages.listByState(MessageState.notConfirmed),
+          isEmpty,
+        );
+
+        // And a second scan finds nothing new.
+        await scanOf(ldb, inbox).syncInbox(nowMs: nowMs);
+        expect(await repos.entries.listActive(), hasLength(before.length + 1));
+        expect(await ldb.db.query('messages'), hasLength(december.length + 1));
+      } finally {
+        await ldb.close();
+      }
+    });
+
+    test('a deleted row stays deleted after the scan, and an edited row gets its message back', () async {
+      final deleted = december.firstWhere(
+        (m) => m['at'] == '2026-12-19T20:40:00+06:00', // PATHAO, 780.00
+      );
+      final edited = december.firstWhere(
+        (m) => m['at'] == '2026-12-22T09:12:00+06:00', // CHALDAL, 460.00
+      );
+      // Fault 1: an edit in version 1 kept the day, the time, the sender
+      // and the source, and lost the body and the account.
+      final editedRow = asVersion1Kept(edited)
+        ..['description'] = null
+        ..['vendor_or_website'] = 'Chaldal, weekly'
+        ..['notes'] = 'Split with flatmate';
+      final dbPath = await version4File([
+        asVersion1Kept(deleted)..['is_deleted'] = 1,
+        editedRow,
+      ]);
+      final ldb = await LedgerDatabase.openAtPath(dbPath);
+      try {
+        final repos = LedgerRepositories(ldb);
+        expect(await repos.entries.listActive(), hasLength(1));
+        expect(await repos.entries.listDeleted(), hasLength(1));
+        final cash = (await repos.accounts.listAll())
+            .firstWhere((a) => a.type == AccountType.cash);
+        // `03`: a row without a body is on the cash account.
+        expect((await repos.entries.listActive()).single.accountId, cash.id);
+
+        final nowMs = DateTime.parse(demo['now'] as String).millisecondsSinceEpoch;
+        await scanOf(ldb, [inInbox(deleted), inInbox(edited)])
+            .syncInbox(nowMs: nowMs);
+
+        // Fault 2 does not come back: nothing new, and it is still deleted.
+        final live = await repos.entries.listActive();
+        expect(live, hasLength(1));
+        final gone = await repos.entries.listDeleted();
+        expect(gone, hasLength(1));
+        expect(gone.single.amountMinor, 78000);
+
+        // The edited row has its message again, and what the user wrote on
+        // it is still there. The amount agrees with the message, so the
+        // entry is on the account the message speaks of.
+        final row = live.single;
+        expect(row.party, 'Chaldal, weekly');
+        expect(row.note, 'Split with flatmate');
+        expect(row.amountMinor, 46000);
+        final messages = await repos.messages.forEntry(row.id!);
+        expect(messages, hasLength(1));
+        expect(messages.single.body, edited['body']);
+        expect(messages.single.receivedAt, atMs(edited) + 437);
+        final bkash = (await repos.accounts.listAll())
+            .firstWhere((a) => a.name == 'bKash');
+        expect(row.accountId, bkash.id);
+        expect(messages.single.accountId, bkash.id);
+        expect(messages.single.statedBalanceMinor, 440230);
+      } finally {
+        await ldb.close();
+      }
+    });
+
+    test('an amount the new reader reads differently is kept, asked about, and changed in place by the answer', () async {
+      final payment = december.firstWhere(
+        (m) => m['at'] == '2026-12-19T20:40:00+06:00', // PATHAO, 780.00
+      );
+      // As if version 1 had taken the balance for the amount.
+      final dbPath = await version4File([
+        asVersion1Kept(payment)..['amount'] = 7187.3,
+      ]);
+      final ldb = await LedgerDatabase.openAtPath(dbPath);
+      try {
+        final repos = LedgerRepositories(ldb);
+        final kept = (await repos.entries.listActive()).single;
+        expect(kept.amountMinor, 718730);
+        expect(kept.kind, EntryKind.spend);
+        expect(kept.source, EntrySource.old);
+        final waiting = await repos.messages.listByState(MessageState.review);
+        expect(waiting, hasLength(1));
+        expect(waiting.single.body, payment['body']);
+
+        final nowMs = DateTime.parse(demo['now'] as String).millisecondsSinceEpoch;
+        final sync = scanOf(ldb, const []);
+        await sync.answerReviewMessage(
+          messageId: waiting.single.id!,
+          kind: EntryKind.spend,
+          amountMinor: 78000,
+          currency: 'BDT',
+          accountId: kept.accountId,
+          party: 'PATHAO',
+          nowMs: nowMs,
+        );
+
+        final after = await repos.entries.listActive();
+        expect(after, hasLength(1));
+        expect(after.single.id, kept.id);
+        expect(after.single.amountMinor, 78000);
+        expect(after.single.source, EntrySource.sms);
+        expect(await repos.messages.listByState(MessageState.review), isEmpty);
+      } finally {
+        await ldb.close();
+      }
+    });
+
+    test('a ledger kept for another country opens in that country', () async {
+      final kenya = PackRegistry.kenya;
+      final dbPath = await version4File(
+        [
+          {
+            'date': '2026-12-10',
+            'time': '09:00:00',
+            'amount': 250.0,
+            'currency': kenya.currency,
+            'country': kenya.country,
+            'type': 'Expense',
+            'source': 'manual_cod',
+            'description': null,
+            'from_account': null,
+            'from_sender': null,
+            'vendor_or_website': 'Mama Mboga',
+            'notes': null,
+            'is_deleted': 0,
+          },
+        ],
+        selectedCountry: '${kenya.country} (${kenya.currency})',
+      );
+      final ldb = await LedgerDatabase.openAtPath(dbPath);
+      final store = LedgerStore();
+      try {
+        final repos = LedgerRepositories(ldb);
+        expect(await repos.settings.get('primary_pack'), kenya.id);
+        final cash = (await repos.accounts.listAll())
+            .firstWhere((a) => a.type == AccountType.cash);
+        expect(cash.currency, kenya.currency);
+
+        await store.init(demo: false, databaseOverride: ldb);
+        expect(store.primaryPack.id, kenya.id);
+        expect(store.firstRunDone, isTrue);
+        expect(store.entries.single.currency, kenya.currency);
+        expect(store.entries.single.amountMinor, 25000);
+      } finally {
+        await store.disposeStore();
       }
     });
   });

@@ -30,9 +30,62 @@ class RuleOffer {
   const RuleOffer({required this.rule, required this.uses});
 }
 
+/// What the update of a ledger kept by version 1 changed, said once:
+/// "12 entries are now counted as your own money moving, 3 as refunds".
+class UpdateNotice {
+  final int moved;
+  final int refunds;
+  final int turned;
+
+  /// The entries it speaks of, for the link to them in the ledger.
+  final Set<int> entryIds;
+
+  const UpdateNotice({
+    required this.moved,
+    required this.refunds,
+    required this.turned,
+    required this.entryIds,
+  });
+
+  int get total => moved + refunds + turned;
+
+  String text(AppStrings s) {
+    final parts = <(int, String)>[
+      if (moved > 0) (moved, s.t('update_what_moved')),
+      if (refunds > 0)
+        (
+          refunds,
+          s.t(refunds == 1 ? 'update_what_refund_one' : 'update_what_refunds'),
+        ),
+      if (turned > 0) (turned, s.t('update_what_turned')),
+    ];
+    if (parts.isEmpty) return '';
+    final (firstCount, firstWhat) = parts.first;
+    final out = StringBuffer(
+      firstCount == 1
+          ? s.format('update_lead_one', {'what': firstWhat})
+          : s.format('update_lead', {
+              'n': s.number(firstCount),
+              'what': firstWhat,
+            }),
+    );
+    for (final (count, what) in parts.skip(1)) {
+      out
+        ..write(', ')
+        ..write(s.format('update_tail', {'n': s.number(count), 'what': what}));
+    }
+    return out.toString();
+  }
+}
+
 class LedgerStore extends ChangeNotifier {
   LedgerDatabase? _ldb;
   LedgerRepositories? _repos;
+
+  /// The file of a ledger an earlier version kept, which this version
+  /// could not read. It is as it was: the update was rolled back.
+  String? _oldLedgerPath;
+  UpdateNotice? _updateNotice;
 
   bool _ready = false;
   bool _isDemo = false;
@@ -77,6 +130,33 @@ class LedgerStore extends ChangeNotifier {
   int _readingTotal = 0;
 
   bool get ready => _ready;
+
+  /// "Your old ledger is safe. This update could not read it."
+  bool get oldLedgerUnread => _oldLedgerPath != null;
+
+  /// The old ledger's file, for the option to export it.
+  Future<Uint8List?> oldLedgerBytes() async {
+    final path = _oldLedgerPath;
+    if (path == null) return null;
+    return LedgerDatabase.fileBytes(path);
+  }
+
+  /// What the update changed, until it has been shown once.
+  UpdateNotice? get updateNotice => _updateNotice;
+
+  /// Home has shown the line. The next time the app opens it is gone.
+  Future<void> updateNoticeShown() async {
+    if (_updateNotice == null) return;
+    await _repos?.settings.put('v4_notice_seen', '1');
+  }
+
+  /// The user followed the link to the entries, or put the line away.
+  Future<void> updateNoticeDone() async {
+    if (_updateNotice == null) return;
+    _updateNotice = null;
+    notifyListeners();
+    await _repos?.settings.put('v4_notice_seen', '1');
+  }
   bool get isDemo => _isDemo;
   DateTime get now => _now;
   String get lang => _lang;
@@ -175,6 +255,7 @@ class LedgerStore extends ChangeNotifier {
     LedgerDatabase? databaseOverride,
     InboxSource? inboxSource,
     SmsAccess? smsAccess,
+    String? databasePath,
   }) async {
     _isDemo = demo;
     if (inboxSource != null) _inboxSource = inboxSource;
@@ -184,7 +265,19 @@ class LedgerStore extends ChangeNotifier {
     } else if (demo) {
       _ldb = await LedgerDatabase.openInMemory();
     } else {
-      _ldb = await LedgerDatabase.openDefault();
+      final path = databasePath ?? await LedgerDatabase.defaultPath();
+      final keptByOlder = await LedgerDatabase.holdsOlderLedger(path);
+      try {
+        _ldb = await LedgerDatabase.openAtPath(path);
+      } catch (_) {
+        // Only a ledger an earlier version kept is known to be safe: its
+        // update runs in one transaction and was rolled back.
+        if (!keptByOlder) rethrow;
+        _oldLedgerPath = path;
+        _ready = true;
+        notifyListeners();
+        return;
+      }
     }
     _repos = LedgerRepositories(_ldb!);
 
@@ -302,24 +395,6 @@ class LedgerStore extends ChangeNotifier {
         // On the repositories this reload began with: the store may have
         // let go of its own while this was on its way.
         waiting.isEmpty ? const {} : await _syncOn(r).readAllStored(waiting);
-    _reviewItems = [
-      for (final m in _reviewMessages)
-        ReviewItem.forMessage(
-          _readsInFull(_storedReadings[m.id])
-              ? ReviewItemType.isThisRight
-              : ReviewItemType.unsure,
-          m,
-          _storedReadings[m.id],
-        ),
-      for (final m in _notConfirmedMessages)
-        ReviewItem.forMessage(
-          ReviewItemType.notConfirmed,
-          m,
-          _storedReadings[m.id],
-        ),
-      for (final q in _questions.reversed) ReviewItem.forQuestion(q),
-    ];
-
     final linkRows = await r.ldb.db.query('entry_messages');
     final byMsg = <int, Set<int>>{};
     final msgById = {for (final m in _messages) m.id!: m};
@@ -329,12 +404,84 @@ class LedgerStore extends ChangeNotifier {
       final eid = row['entry_id'] as int;
       byMsg.putIfAbsent(mid, () => <int>{}).add(eid);
       final m = msgById[mid];
-      if (m != null) {
+      // A row version 1 edited has lost its message's text. Until the
+      // inbox shows the message again there is nothing of it to show.
+      if (m != null && m.body.isNotEmpty) {
         byEntry.putIfAbsent(eid, () => <LedgerMessage>[]).add(m);
       }
     }
     _entryIdsByMessage = byMsg;
     _messagesByEntry = byEntry;
+
+    // A row kept from version 1 whose message waits in Review.
+    final entryById = {for (final e in _entries) e.id!: e};
+    LedgerEntry? keptFor(LedgerMessage m) {
+      for (final id in byMsg[m.id] ?? const <int>{}) {
+        final e = entryById[id];
+        if (e != null && e.source == EntrySource.old && e.parentId == null) {
+          return e;
+        }
+      }
+      return null;
+    }
+
+    ReviewItem waitingItem(LedgerMessage m) {
+      final reading = _storedReadings[m.id];
+      final kept = keptFor(m);
+      if (kept != null && reading != null) {
+        // The answer filled in is version 1's: its figures are trusted.
+        return ReviewItem.forMessage(
+          ReviewItemType.isThisRight,
+          m,
+          reading.copyWith(
+            result: ParseResult.money,
+            kind: kept.kind,
+            direction: kept.kind == EntryKind.income
+                ? FlowDirection.inflow
+                : FlowDirection.outflow,
+            amountMinor: kept.amountMinor,
+            clearAsk: true,
+          ),
+          kept: kept,
+          readAmountMinor: reading.amountMinor,
+        );
+      }
+      return ReviewItem.forMessage(
+        _readsInFull(reading)
+            ? ReviewItemType.isThisRight
+            : ReviewItemType.unsure,
+        m,
+        reading,
+      );
+    }
+
+    _reviewItems = [
+      for (final m in _reviewMessages) waitingItem(m),
+      for (final m in _notConfirmedMessages)
+        ReviewItem.forMessage(
+          ReviewItemType.notConfirmed,
+          m,
+          _storedReadings[m.id],
+        ),
+      for (final q in _questions.reversed) ReviewItem.forQuestion(q),
+    ];
+
+    // What the update of a version 1 ledger changed, until it was shown.
+    if (!_ready) {
+      int count(String? v) => int.tryParse(v ?? '') ?? 0;
+      final seen = await r.settings.get('v4_notice_seen');
+      final notice = UpdateNotice(
+        moved: count(await r.settings.get('v4_reclassified_moves')),
+        refunds: count(await r.settings.get('v4_reclassified_refunds')),
+        turned: count(await r.settings.get('v4_reclassified_direction')),
+        entryIds: {
+          for (final id
+              in (await r.settings.get('v4_reclassified_ids') ?? '').split(','))
+            if (int.tryParse(id) != null) int.parse(id),
+        },
+      );
+      _updateNotice = seen == null && notice.total > 0 ? notice : null;
+    }
 
     // Recompute balance checks across all accounts
     final leftKeys = <String>{};

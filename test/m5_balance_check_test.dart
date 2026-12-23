@@ -891,6 +891,93 @@ void main() {
       );
     });
 
+    for (final (answer, kind) in const [
+      ('I spent it', EntryKind.spend),
+      ('I moved it', EntryKind.move),
+    ]) {
+      testWidgets('09 "$answer" is saved on screen 10 and the gap closes',
+          (tester) async {
+        tester.view.physicalSize = const Size(412, 892);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final gapExpect = ((jsonDecode(
+          File('handover/data/demo-month.json').readAsStringSync(),
+        ) as Map<String, dynamic>)['expect'] as Map<String, dynamic>)['gap']
+            as Map<String, dynamic>;
+        final store = await _openDemoStore(tester);
+        final gap =
+            store.computedChecks.firstWhere((c) => c.state == CheckState.open);
+        final idsBefore = {for (final e in store.entries) e.id};
+        // Opened over another page, as the app opens it, so that it closes
+        // when the answer is in.
+        final closedWith = <bool?>[];
+        await tester.pumpWidget(MaterialApp(
+          theme: LedgerTheme.light(),
+          home: Builder(
+            builder: (ctx) => TextButton(
+              onPressed: () async {
+                closedWith.add(await Navigator.of(ctx).push<bool>(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        MissingMoneyScreen(store: store, check: gap),
+                  ),
+                ));
+              },
+              child: const Text('open'),
+            ),
+          ),
+        ));
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+
+        // The answer opens Add with everything filled in. Save is all that
+        // is left to do.
+        await tester.tap(find.text(answer));
+        await tester.pumpAndSettle();
+        expect(find.byType(AddEntryScreen), findsOneWidget);
+        await tester.tap(find.text('Save'));
+        await _until(tester, () => closedWith.isNotEmpty);
+        expect(closedWith, [true]);
+        expect(find.byType(AddEntryScreen), findsNothing);
+        expect(find.byType(MissingMoneyScreen), findsNothing);
+
+        final added =
+            store.entries.where((e) => !idsBefore.contains(e.id)).toList();
+        expect(added, hasLength(1));
+        final entry = added.single;
+        expect(entry.kind, kind);
+        expect(entry.amountMinor, gapExpect['amountMinor']);
+        expect(entry.accountId, gap.accountId);
+        expect(entry.source, EntrySource.hand);
+        // Booked between the two messages that do not follow.
+        expect(
+          entry.occurredAt,
+          greaterThan(
+            DateTime.parse(gapExpect['after'] as String).millisecondsSinceEpoch,
+          ),
+        );
+        expect(
+          entry.occurredAt,
+          lessThan(
+            DateTime.parse(gapExpect['before'] as String)
+                .millisecondsSinceEpoch,
+          ),
+        );
+        if (kind == EntryKind.move) {
+          // Moved to another of the user's own accounts: not spending.
+          expect(entry.toAccountId, isNotNull);
+          expect(entry.toAccountId, isNot(gap.accountId));
+        } else {
+          expect(entry.toAccountId, isNull);
+        }
+        expect(
+          store.computedChecks.where((c) => c.state == CheckState.open),
+          isEmpty,
+        );
+      });
+    }
+
     testWidgets('08 and 09 hold together in Bangla, in the dark, at 200% text', (tester) async {
       tester.view.physicalSize = const Size(412, 892);
       tester.view.devicePixelRatio = 1.0;

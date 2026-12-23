@@ -13,6 +13,7 @@ import '../parsing/template_reader.dart';
 import '../parsing/text_tidy.dart';
 import '../platform/inbox_source.dart';
 import 'fingerprint.dart';
+import 'migration.dart';
 import 'models.dart';
 import 'repositories.dart';
 
@@ -279,6 +280,26 @@ class InboxSyncService {
   Future<void> _prepare(_Batch b, List<InboxSms> messages) async {
     b.cash = await repos.accounts.ensureCashAccount(reader.primaryPack.currency);
 
+    // Only a ledger that version 1 kept has rows that wait for their inbox
+    // message. Any other ledger pays one query for this, once a batch, and
+    // it finds nothing.
+    b.oldRows.clear();
+    if (b.origin == MessageOrigin.inbox) {
+      final waiting = await repos.exec.rawQuery(
+        'SELECT id, sender, received_at, body FROM messages '
+        'WHERE fingerprint GLOB ? ORDER BY id',
+        ['$kV1FingerprintMark*'],
+      );
+      for (final row in waiting) {
+        b.oldRows
+            .putIfAbsent(
+              _oldRowKey(row['sender'] as String, row['received_at'] as int),
+              () => <_OldRow>[],
+            )
+            .add(_OldRow(row['id'] as int, row['body'] as String));
+      }
+    }
+
     final askedAccounts = await repos.accounts.listAll(state: AccountState.asked);
     b.customSendersLower =
         askedAccounts.map((a) => a.provider.toLowerCase()).toSet();
@@ -408,6 +429,13 @@ class InboxSyncService {
       return;
     }
     b.knownFingerprints.add(fp);
+
+    // A message that a ledger kept by version 1 already holds.
+    if (b.oldRows.isNotEmpty &&
+        origin == MessageOrigin.inbox &&
+        await _attachToOldRow(b, sms, fp)) {
+      return;
+    }
 
     b.readCount++;
 
@@ -819,6 +847,151 @@ class InboxSyncService {
   }
 
   // ---------------------------------------------------------------------
+  // Rows kept from version 1
+  // ---------------------------------------------------------------------
+
+  /// The entry a ledger kept by version 1 has for a message, where the
+  /// update left it as version 1 had it. Null for any other message.
+  Future<int?> keptRowOf(int messageId) async {
+    final rows = await repos.exec.rawQuery(
+      'SELECT e.id AS id FROM entries e '
+      'INNER JOIN entry_messages em ON em.entry_id = e.id '
+      'WHERE em.message_id = ? AND e.source = ? '
+      'AND e.deleted_at IS NULL AND e.parent_id IS NULL '
+      'ORDER BY e.id LIMIT 1',
+      [messageId, EntrySource.old],
+    );
+    return rows.isEmpty ? null : rows.first['id'] as int;
+  }
+
+  /// `03`, "Moving version 1 data", step 6: an inbox message that matches
+  /// an old row by sender, date and time attaches to that row instead of
+  /// making a new one. Version 1 kept the time to the second.
+  ///
+  /// The row then holds the message as the inbox has it, with the
+  /// fingerprint `03` gives, so the next scan knows it at once.
+  Future<bool> _attachToOldRow(_Batch b, InboxSms sms, String fp) async {
+    final r = _r;
+    final second = sms.receivedAtMs - sms.receivedAtMs % 1000;
+    final rows = b.oldRows[_oldRowKey(sms.sender, second)];
+    if (rows == null || rows.isEmpty) return false;
+
+    // The row that holds this very message. Failing that, a row whose
+    // body an edit in version 1 erased (fault 1 in `01`).
+    var at = rows.indexWhere((row) => row.body == sms.body);
+    if (at < 0) at = rows.indexWhere((row) => row.body.isEmpty);
+    if (at < 0) return false;
+    final found = rows.removeAt(at);
+
+    final links = await r.exec.query(
+      'entry_messages',
+      columns: ['entry_id'],
+      where: 'message_id = ?',
+      whereArgs: [found.messageId],
+      orderBy: 'entry_id ASC',
+      limit: 1,
+    );
+    final entryId = links.isEmpty ? null : links.first['entry_id'] as int;
+    final lostBody = found.body.isEmpty;
+    await r.exec.update(
+      'messages',
+      {
+        'fingerprint': fp,
+        'received_at': sms.receivedAtMs,
+        // A body that "Clear deleted" removed stays removed.
+        if (lostBody && entryId != null) 'body': sms.body,
+      },
+      where: 'id = ?',
+      whereArgs: [found.messageId],
+    );
+    if (lostBody && entryId != null) {
+      await _placeOldRow(
+        b,
+        messageId: found.messageId,
+        entryId: entryId,
+        sms: sms,
+      );
+    }
+    b.forgetHistory();
+    return true;
+  }
+
+  static String _oldRowKey(String sender, int secondMs) => '$sender|$secondMs';
+
+  /// An edited row from version 1 has its message again. Version 1 had put
+  /// it on no account, so the update put it on cash. Where the message's
+  /// amount and direction are the row's, the row goes to the account the
+  /// message speaks of, and the message keeps its balance. Everything the
+  /// user wrote on the row stays.
+  Future<void> _placeOldRow(
+    _Batch b, {
+    required int messageId,
+    required int entryId,
+    required InboxSms sms,
+  }) async {
+    final r = _r;
+    final entry = await r.entries.getById(entryId);
+    if (entry == null || entry.source != EntrySource.old) return;
+    if (entry.accountId != b.cash.id || entry.toAccountId != null) return;
+
+    final reading = _read(b, sms);
+    if (reading.result != ParseResult.money &&
+        reading.result != ParseResult.unsure) {
+      return;
+    }
+    if (reading.provider == null ||
+        reading.amountMinor != entry.amountMinor ||
+        reading.direction == null ||
+        reading.ask == AskReason.whoseAccount) {
+      return;
+    }
+    final cameIn = entry.kind == EntryKind.income;
+    if (cameIn != (reading.direction == FlowDirection.inflow)) return;
+
+    final providerName = reading.provider!;
+    final mask = reading.subAccountName ?? reading.accountMask ?? providerName;
+    final name = reading.subAccountName ?? reading.accountName ?? providerName;
+    var account = await r.accounts.getByProviderMask(providerName, mask);
+    if (account == null && reading.subAccountName == null) {
+      for (final a in await r.accounts.listAll()) {
+        if (a.type != AccountType.cash &&
+            a.provider.toLowerCase() == providerName.toLowerCase()) {
+          account = a;
+          break;
+        }
+      }
+    }
+    account ??= await r.accounts.upsert(Account(
+      provider: providerName,
+      mask: mask,
+      name: name,
+      type: reading.accountType ?? AccountType.bank,
+      currency: reading.currency ?? reader.primaryPack.currency,
+      state: AccountState.active,
+      purse: reading.subAccountPurse ?? Purse.personal,
+      balanceStepMinor: reading.balanceStepMinor,
+    ));
+    if (account.state != AccountState.active) return;
+
+    await r.exec.update(
+      'entries',
+      {'account_id': account.id, 'purse': account.purse, 'updated_at': b.clock},
+      where: 'id = ?',
+      whereArgs: [entryId],
+    );
+    await r.exec.update(
+      'messages',
+      {
+        'account_id': account.id,
+        'layout': reading.layoutId,
+        'stated_balance_minor': reading.balanceMinor,
+      },
+      where: 'id = ?',
+      whereArgs: [messageId],
+    );
+  }
+
+  // ---------------------------------------------------------------------
   // Counting a reading
   // ---------------------------------------------------------------------
 
@@ -1143,7 +1316,9 @@ class InboxSyncService {
     final r = _r;
     final rows = await r.exec.query(
       'messages',
-      where: 'state = ? AND layout = ?',
+      // A message beside a row kept from version 1 has its entry already.
+      where: 'state = ? AND layout = ? '
+          'AND id NOT IN (SELECT message_id FROM entry_messages)',
       whereArgs: [MessageState.review, layoutKeyOf(row)],
       orderBy: 'received_at ASC, id ASC',
     );
@@ -1796,6 +1971,13 @@ class InboxSyncService {
   Future<int?> confirmWaitingMessage(int messageId, {int? nowMs}) async {
     final msg = await repos.messages.getById(messageId);
     if (msg == null || msg.state != MessageState.review) return null;
+
+    // A row kept from version 1: "yes" means it is right as it stands.
+    final keptId = await keptRowOf(messageId);
+    if (keptId != null) {
+      await repos.messages.updateState(messageId, MessageState.booked);
+      return keptId;
+    }
     final b = _Batch(
       clock: nowMs ?? DateTime.now().millisecondsSinceEpoch,
       origin: msg.origin,
@@ -2138,7 +2320,34 @@ class InboxSyncService {
       createdAt: clock,
       updatedAt: clock,
     );
-    final entryId = await repos.entries.insert(entry, messageIds: [messageId]);
+    // A row kept from version 1 beside a message that waited in Review: the
+    // answer changes that row. It does not add a second one.
+    final keptId = await keptRowOf(messageId);
+    final int entryId;
+    if (keptId != null) {
+      entryId = keptId;
+      await repos.exec.update(
+        'entries',
+        {
+          'kind': entry.kind,
+          'amount_minor': entry.amountMinor,
+          'fee_minor': entry.feeMinor,
+          'currency': entry.currency,
+          'account_id': entry.accountId,
+          'to_account_id': entry.toAccountId,
+          'person_id': entry.personId,
+          'party': entry.party,
+          'category': entry.category,
+          'reference': entry.reference,
+          'source': EntrySource.sms,
+          'updated_at': clock,
+        },
+        where: 'id = ?',
+        whereArgs: [entryId],
+      );
+    } else {
+      entryId = await repos.entries.insert(entry, messageIds: [messageId]);
+    }
 
     lastAnswerMadeRule = false;
     if (rememberRule) {
@@ -2335,6 +2544,13 @@ class EarlierUse {
   const EarlierUse({required this.entryId, required this.party});
 }
 
+/// A message kept from version 1: its row, and its body where it has one.
+class _OldRow {
+  final int messageId;
+  final String body;
+  const _OldRow(this.messageId, this.body);
+}
+
 class _Batch {
   final int clock;
   final String origin;
@@ -2342,6 +2558,10 @@ class _Batch {
   _Batch({required this.clock, required this.origin});
 
   late Account cash;
+
+  /// Rows kept from version 1 that still wait for their inbox message, by
+  /// sender and the second they were received in.
+  final Map<String, List<_OldRow>> oldRows = {};
   Set<String> customSendersLower = const {};
   List<ParsingRule> parsingRules = const [];
   List<TemplateLayout> taughtLayouts = const [];

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:sqflite/sqflite.dart';
 import 'migration.dart';
 import 'schema.dart';
@@ -11,12 +12,30 @@ class LedgerDatabase {
 
   LedgerDatabase._(this.db, this.path, this.v4BackupPath);
 
+  /// Where the ledger is kept on this phone.
+  static Future<String> defaultPath() async {
+    final baseDir = await getDatabasesPath();
+    return '$baseDir${Platform.pathSeparator}bengal_ledger.db';
+  }
+
   static Future<LedgerDatabase> openDefault({
     V1MessageParser? migrationParser,
   }) async {
-    final baseDir = await getDatabasesPath();
-    final dbPath = '$baseDir${Platform.pathSeparator}bengal_ledger.db';
-    return openAtPath(dbPath, migrationParser: migrationParser);
+    return openAtPath(await defaultPath(), migrationParser: migrationParser);
+  }
+
+  /// The file at [dbPath] as it is, or null where there is none.
+  static Future<Uint8List?> fileBytes(String dbPath) async {
+    final file = File(dbPath);
+    if (!file.existsSync()) return null;
+    return file.readAsBytes();
+  }
+
+  /// Whether the file at [dbPath] is a ledger an earlier version kept and
+  /// this one has not taken over.
+  static Future<bool> holdsOlderLedger(String dbPath) async {
+    final version = await storedSchemaVersion(dbPath);
+    return version != null && version < kLedgerSchemaVersion;
   }
 
   static Future<LedgerDatabase> openAtPath(

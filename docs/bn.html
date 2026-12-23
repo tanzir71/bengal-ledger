@@ -3,198 +3,290 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>বেঙ্গল লেজার — অফলাইন এসএমএস হিসাবের খাতা</title>
+  <meta name="color-scheme" content="light dark">
+  <title>বেঙ্গল লেজার: যে খাতা ব্যাংকের সঙ্গে নিজেই মিলিয়ে দেখে</title>
+  <meta name="description" content="আপনার ফোনে থাকা পেমেন্ট এসএমএস থেকে তৈরি অ্যান্ড্রয়েডের হিসাবের খাতা। এটি প্রতিটি ছাপা ব্যালেন্স মিলিয়ে দেখে, আর এর ইন্টারনেট অনুমতি নেই।">
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
-  <header class="bar">
-    <div class="wrap bar-inner">
-      <a class="brand" href="bn.html">
-        <span class="mark" aria-hidden="true"><span></span><span></span><span></span></span>
-        <span>বেঙ্গল লেজার</span>
-      </a>
-      <nav class="nav-links" aria-label="প্রধান মেনু">
-        <a href="#checks">মিল যাচাই</a>
-        <a href="#reports">রিপোর্ট</a>
-        <a href="#privacy">গোপনীয়তা</a>
-        <a href="#install">ইনস্টল</a>
+<body id="top">
+  <header class="nav">
+    <div class="wrap nav-row">
+      <a class="brand" href="#top"><svg class="mark" viewBox="0 0 28 26" aria-hidden="true" focusable="false"><rect class="mark-back" width="28" height="26"/><rect class="mark-line" x="4" y="5" width="20" height="3"/><rect class="mark-line" x="4" y="11.5" width="15" height="3"/><rect class="mark-line" x="4" y="18" width="22" height="3"/></svg><span>বেঙ্গল লেজার</span></a>
+      <nav class="nav-links" aria-label="এই পাতার অংশ">
+          <a href="#checks">কীভাবে মেলায়</a>
+          <a href="#reports">হিসাব</a>
+          <a href="#privacy">গোপনীয়তা</a>
+          <a href="#install">ইনস্টল</a>
       </nav>
-      <div class="bar-actions">
-        <a class="btn btn-quiet" href="index.html">English</a>
-        
-      </div>
+      <a class="lang" href="index.html" lang="en" hreflang="en">English</a>
+      
     </div>
   </header>
 
   <main>
-    <section>
-      <div class="wrap hero-grid">
-        <div>
-          <h1>আপনার পেমেন্ট এসএমএস থেকে এক খাতায় নিখুঁত হিসাব।</h1>
-          <p class="lead">যাঁদের পেমেন্টের প্রমাণ এসএমএস-এ আসে, তাঁদের জন্য ফোনে থাকা মেসেজ থেকেই তৈরি হিসাবের খাতা। বাংলাদেশে পরীক্ষিত; ভারত, কেনিয়া, নাইজেরিয়া ও দক্ষিণ আফ্রিকায় পড়ে এবং আগে জিজ্ঞেস করে; পাকিস্তান ও ফিলিপাইন শিখছে। কিছুই ফোনের বাইরে যায় না।</p>
-          <div class="hero-actions"><div class="release-note">প্রথম পাবলিক বিল্ড এখনো প্রকাশিত হয়নি।</div><a class="btn btn-quiet" href="https://github.com/tanzir71/bengal-ledger">GitHub-এ কোড</a></div>
-          <ul class="facts">
-            <li><span>ইন্টারনেট অনুমতি</span><strong>নেই</strong></li>
-            <li><span>অ্যান্ড্রয়েড সংস্করণ</span><strong>অ্যান্ড্রয়েড ৭ বা নতুন</strong></li>
-            <li><span>ভাষা</span><strong>বাংলা ও ইংরেজি</strong></li>
-            <li><span>এক্সপোর্ট</span><strong>পিডিএফ বা স্প্রেডশিট (CSV)</strong></li>
-            <li><span>সংস্করণ</span><strong>2.1.0</strong></li>
-          </ul>
-        </div>
-        <div class="hero-phones">
-          <img class="phone-frame" src="img/home.webp" width="412" height="892" alt="বেঙ্গল লেজার হোম স্ক্রিন, মোট ব্যালেন্স ও হিসাবের তালিকা">
-          <img class="phone-frame" src="img/cash-flow-dark.webp" width="412" height="892" alt="ডার্ক মোডে নগদ প্রবাহ রিপোর্ট">
+    <section class="hero">
+      <div class="wrap">
+        <h1>যে খাতা ব্যাংকের সঙ্গে নিজেই মিলিয়ে দেখে</h1>
+        <div class="hero-body">
+          <p class="lead hero-lead">যাঁদের পেমেন্টের খবর এসএমএসে আসে, তাঁদের সবার জন্য। বেঙ্গল লেজার আপনার ফোনে থাকা পেমেন্ট এসএমএস পড়ে, প্রতিটি অ্যাকাউন্টে কত আছে বের করে, আর যে টাকার কথা কোনো মেসেজে নেই তা দেখিয়ে দেয়। বাংলাদেশে পরীক্ষিত। ভারত, কেনিয়া, নাইজেরিয়া ও দক্ষিণ আফ্রিকায় পড়ে, তবে আগে জিজ্ঞেস করে। পাকিস্তান ও ফিলিপাইন শিখছে।</p>
+          <div class="cta">
+          <a class="btn btn-quiet" href="#checks">কীভাবে মেলায় দেখুন</a>
+          <p class="not-out">প্রথম পাবলিক বিল্ড এখনো বের হয়নি।</p>
+          </div>
+          <div class="product">
+            <img class="phone" src="img/home.webp" width="412" height="892" alt="হোম পাতা: মোট আছে ৮৩,৭৬১.৮০ টাকা, ডিসেম্বর জুড়ে তার রেখা, চারটি অ্যাকাউন্ট, আর তিনটি মেসেজ যা একবার দেখা দরকার।">
+            <img class="phone phone-dark" src="img/cash-flow-dark.webp" width="412" height="892" alt="ডার্ক থিমে নগদ প্রবাহের হিসাব: ডিসেম্বরের শুরুর ব্যালেন্স থেকে শেষ ব্যালেন্স, ধাপে ধাপে।">
+          </div>
+          <dl class="facts">
+            <div><dt>চলে</dt><dd>পুরোপুরি আপনার ফোনে</dd></div>
+            <div><dt>ইন্টারনেট অনুমতি</dt><dd>নেই</dd></div>
+            <div><dt>ভাষা</dt><dd><span lang="en">English</span>, বাংলা</dd></div>
+            <div><dt>লাগে</dt><dd>অ্যান্ড্রয়েড ৭ বা নতুন</dd></div>
+            <div><dt>কোড</dt><dd><a href="https://github.com/tanzir71/bengal-ledger">GitHub-এ প্রকাশ্য</a></dd></div>
+          </dl>
         </div>
       </div>
     </section>
 
     <section id="checks">
       <div class="wrap">
-        <h2>মেসেজের ব্যালেন্সই আসল সত্য।</h2>
-        <p class="lead">শুধু আয় থেকে খরচ বাদ দিয়ে অনুমান না করে, বেঙ্গল লেজার প্রতিটি মেসেজের ব্যালেন্স মিলিয়ে দেখে এবং কোথাও না মিললে দেখিয়ে দেয়।</p>
-        <div class="table-wrap">
-          <table class="ledger-table">
-            <thead>
-              <tr>
-                <th>মেসেজ (bKash)</th>
-                <th class="num">থাকার কথা</th>
-                <th class="num">bKash লিখেছে</th>
-                <th class="num">যাচাই</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><span class="kw">Deposit</span> iBanking <span class="kw">Tk 6,000.00</span> · Balance <span class="kw">Tk 8,950.00</span></td>
-                <td class="num">৮,৯৫০.০০</td>
-                <td class="num">৮,৯৫০.০০</td>
-                <td class="num in-text">মিলেছে</td>
-              </tr>
-              <tr>
-                <td><span class="kw">Bill paid</span> Link3 <span class="kw">Tk 1,050.00</span> · Balance <span class="kw">Tk 7,900.00</span></td>
-                <td class="num">৭,৯০০.০০</td>
-                <td class="num">৭,৯০০.০০</td>
-                <td class="num in-text">মিলেছে</td>
-              </tr>
-              <tr>
-                <td><span class="kw">Payment</span> SHWAPNO <span class="kw">Tk 2,717.70</span> · Balance <span class="kw">Tk 5,182.30</span></td>
-                <td class="num">৫,১৮২.৩০</td>
-                <td class="num">৫,১৮২.৩০</td>
-                <td class="num in-text">মিলেছে</td>
-              </tr>
-              <tr class="gap-row">
-                <td><span class="kw">Payment</span> PATHAO <span class="kw">Tk 460.00</span> · Balance <span class="kw">Tk 4,402.30</span></td>
-                <td class="num">৫,১৮২.৩০</td>
-                <td class="num alert-text">৪,৮৬২.৩০ (পেমেন্টের আগে)</td>
-                <td class="num alert-text">&minus;৩২০.০০ অমিল</td>
-              </tr>
-            </tbody>
-          </table>
+        <div class="head">
+          <h2>যে যোগ-বিয়োগ ব্যাংক আপনার ওপর ছেড়ে দেয়, তা এটি করে দেয়</h2>
+          <p>বেশির ভাগ পেমেন্ট এসএমএসের শেষে ব্যালেন্স থাকে। বেঙ্গল লেজার প্রতিটি মেসেজ ধরে সেটি লেখাগুলোর হিসাবের সঙ্গে মিলিয়ে দেখে।</p>
         </div>
+        <table class="checks" role="table">
+          <caption class="vh">বিকাশের চারটি মেসেজ, প্রতিটির পর ব্যালেন্স কত হওয়ার কথা, আর বিকাশ কত ছেপেছে</caption>
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">তারিখ</th>
+              <th scope="col" role="columnheader">বিকাশের মেসেজ</th>
+              <th scope="col" role="columnheader">লেখা</th>
+              <th scope="col" role="columnheader" class="num">বদল</th>
+              <th scope="col" role="columnheader" class="num">হওয়ার কথা</th>
+              <th scope="col" role="columnheader" class="num">বিকাশ বলছে</th>
+              <th scope="col" role="columnheader" class="c-check"><span class="vh">যাচাই</span></th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            <tr role="row" class="first">
+              <td role="cell" class="c-date">১৮ ডিসে</td>
+              <td role="cell" class="c-msg" lang="en">You have received Cashback <span class="kw">Tk 67.30</span> for Payment to <span class="kw">SHWAPNO</span>. <span class="kw">Balance Tk 7,967.30</span>.</td>
+              <td role="cell" class="c-entry"><span class="wide">ক্যাশব্যাক</span> <span class="narrow">Shwapno, ক্যাশব্যাক</span></td>
+              <td role="cell" class="num c-change" data-label="বদল">+৬৭.৩০</td>
+              <td role="cell" class="num c-should" data-label="হওয়ার কথা">৭,৯৬৭.৩০</td>
+              <td role="cell" class="num c-says" data-label="বিকাশ বলছে">৭,৯৬৭.৩০</td>
+              <td role="cell" class="c-check"><svg class="tick" viewBox="0 0 18 18" role="img" aria-label="মিলেছে" focusable="false"><path d="M15 4.5L6.75 12.75L3 9" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></td>
+            </tr>
+            <tr role="row">
+              <td role="cell" class="c-date">১৯ ডিসে</td>
+              <td role="cell" class="c-msg" lang="en">Payment <span class="kw">Tk 780.00</span> to <span class="kw">PATHAO</span> successful. Fee Tk 0.00. <span class="kw">Balance Tk 7,187.30</span>.</td>
+              <td role="cell" class="c-entry"><span class="wide">যাতায়াত</span> <span class="narrow">Pathao, যাতায়াত</span></td>
+              <td role="cell" class="num c-change" data-label="বদল">−৭৮০.০০</td>
+              <td role="cell" class="num c-should" data-label="হওয়ার কথা">৭,১৮৭.৩০</td>
+              <td role="cell" class="num c-says" data-label="বিকাশ বলছে">৭,১৮৭.৩০</td>
+              <td role="cell" class="c-check"><svg class="tick" viewBox="0 0 18 18" role="img" aria-label="মিলেছে" focusable="false"><path d="M15 4.5L6.75 12.75L3 9" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></td>
+            </tr>
+            <tr role="row" class="off">
+              <td role="cell" class="c-date">২১ ডিসে</td>
+              <td role="cell" class="c-msg" lang="en">Send Money <span class="kw">Tk 2,000.00</span> to <span class="kw">01712****40</span> successful. <span class="kw">Fee Tk 5.00</span>. <span class="kw">Balance Tk 4,862.30</span>.</td>
+              <td role="cell" class="c-entry"><span class="wide">মা, পরিবার</span> <span class="narrow">মা, পরিবার</span></td>
+              <td role="cell" class="num c-change" data-label="বদল">−২,০০৫.০০</td>
+              <td role="cell" class="num c-should" data-label="হওয়ার কথা">৫,১৮২.৩০</td>
+              <td role="cell" class="num c-says" data-label="বিকাশ বলছে">৪,৮৬২.৩০</td>
+              <td role="cell" class="c-check"><span class="gap-figure">৩২০.০০</span></td>
+            </tr>
+            <tr role="row">
+              <td role="cell" class="c-date">২২ ডিসে</td>
+              <td role="cell" class="c-msg" lang="en">Payment <span class="kw">Tk 460.00</span> to <span class="kw">CHALDAL</span> successful. Fee Tk 0.00. <span class="kw">Balance Tk 4,402.30</span>.</td>
+              <td role="cell" class="c-entry"><span class="wide">বাজার</span> <span class="narrow">Chaldal, বাজার</span></td>
+              <td role="cell" class="num c-change" data-label="বদল">−৪৬০.০০</td>
+              <td role="cell" class="num c-should" data-label="হওয়ার কথা">৪,৪০২.৩০</td>
+              <td role="cell" class="num c-says" data-label="বিকাশ বলছে">৪,৪০২.৩০</td>
+              <td role="cell" class="c-check"><svg class="tick" viewBox="0 0 18 18" role="img" aria-label="মিলেছে" focusable="false"><path d="M15 4.5L6.75 12.75L3 9" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="gap"><strong class="gap-amount">৩২০.০০</strong> <span>১৯ থেকে ২১ ডিসেম্বরের মধ্যে বিকাশ থেকে বেরিয়ে গেছে, অথচ কোনো মেসেজে তার কারণ নেই। খাতা জিজ্ঞেস করে এটি কী ছিল, আর আপনি উত্তর না দেওয়া পর্যন্ত একে খরচের বাইরে রাখে।</span></p>
       </div>
     </section>
 
     <section>
       <div class="wrap">
-        <h2>নিজের হিসাবে টাকা সরানো খরচ নয়।</h2>
-        <p class="lead">নমুনা ডিসেম্বর মাসে মোট ডেবিট মেসেজ ছিল ৳ ৬২,১৯৬.০০ — কিন্তু এর অর্ধেকেরও কম ছিল আসল খরচ।</p>
-        <div class="bar-card">
-          <div class="subtle">ডিসেম্বরের মোট ডেবিট মেসেজ: ৳ ৬২,১৯৬.০০</div>
-          <div class="stacked-bar" role="img" aria-label="খরচ ৩০,৬৯৬, স্থানান্তর ২৪,০০০, সঞ্চয় ৫,০০০, ধার ২,৫০০">
-            <div class="seg-spent" style="width:49.35%"></div>
-            <div class="seg-moved" style="width:38.59%"></div>
-            <div class="seg-saved" style="width:8.04%"></div>
-            <div class="seg-lent" style="width:4.02%"></div>
-          </div>
-          <div class="bar-legend">
-            <div class="legend-item"><div class="subtle"><span class="legend-dot seg-spent"></span>খরচ</div><strong>৳ ৩০,৬৯৬.০০</strong></div>
-            <div class="legend-item"><div class="subtle"><span class="legend-dot seg-moved"></span>নিজের হিসাবে স্থানান্তর</div><strong>৳ ২৪,০০০.০০</strong></div>
-            <div class="legend-item"><div class="subtle"><span class="legend-dot seg-saved"></span>সঞ্চয় (ডিপিএস)</div><strong>৳ ৫,০০০.০০</strong></div>
-            <div class="legend-item"><div class="subtle"><span class="legend-dot seg-lent"></span>ধার</div><strong>৳ ২,৫০০.০০</strong></div>
-          </div>
+        <div class="head">
+          <h2>নিজের টাকা সরানো খরচ নয়</h2>
+          <p>ব্যাংক থেকে ওয়ালেট, ক্যাশ আউট আর এটিএম, সবই ডেবিট এসএমএস পাঠায়। সব যোগ করলে খরচ দ্বিগুণ দেখাতে পারে। খাতা দুই দিক মিলিয়ে শুধু চার্জটুকু গোনে।</p>
         </div>
+        <p class="sum">ডিসেম্বরে এই অ্যাকাউন্টগুলো থেকে ৬২,১৯৬.০০ বেরিয়েছে। তার ৩০,৬৯৬.০০ খরচ।</p>
+        <ul class="split" aria-label="ডিসেম্বরের প্রতিটি ডেবিট মেসেজ, কোনটি কী ছিল">
+          <li class="seg seg-spent" style="--share:49.35;--rel:100.0">
+            <span class="seg-bar"></span>
+            <span class="seg-value">৩০,৬৯৬.০০</span>
+            <span class="seg-label">খরচ</span>
+          </li>
+          <li class="seg seg-moved" style="--share:38.59;--rel:78.19">
+            <span class="seg-bar"></span>
+            <span class="seg-value">২৪,০০০.০০</span>
+            <span class="seg-label">নিজের অ্যাকাউন্টের মধ্যে সরানো</span>
+          </li>
+          <li class="seg seg-saved" style="--share:8.04;--rel:16.29">
+            <span class="seg-bar"></span>
+            <span class="seg-value">৫,০০০.০০</span>
+            <span class="seg-label">সঞ্চয়</span>
+          </li>
+          <li class="seg seg-lent" style="--share:4.02;--rel:8.14">
+            <span class="seg-bar"></span>
+            <span class="seg-value">২,৫০০.০০</span>
+            <span class="seg-label">ধার দিয়েছি</span>
+          </li>
+        </ul>
       </div>
     </section>
 
     <section id="reports">
       <div class="wrap">
-        <h2>প্রতিটি পয়সা মেলানো রিপোর্ট।</h2>
-        <div class="reports-grid">
-          <div class="report-card">
-            <h3>নগদ প্রবাহ</h3>
-            <p class="muted">শুরুর ব্যালেন্স, আয়, খরচ, সঞ্চয় ও শেষ ব্যালেন্স — প্রতিটি কলাম হুবহু মেলে।</p>
-            <img class="phone-frame" src="img/cash-flow.webp" width="412" height="892" alt="নগদ প্রবাহ রিপোর্ট">
-          </div>
-          <div class="report-card">
-            <h3>খরচ</h3>
-            <p class="muted">গত মাসের একই দিন পর্যন্ত খরচের সাথে তুলনা করুন নির্দিষ্ট, দৈনন্দিন ও অন্যান্য খাতে।</p>
-            <img class="phone-frame" src="img/spending.webp" width="412" height="892" alt="খরচের রিপোর্ট">
-          </div>
-          <div class="report-card">
-            <h3>ধারা</h3>
-            <p class="muted">ছয় মাসের আয় ও খরচের তুলনা এবং পূর্ণ মাসগুলোর গড় সঞ্চয় দেখুন।</p>
-            <img class="phone-frame" src="img/trend.webp" width="412" height="892" alt="মাসিক ধারার রিপোর্ট">
-          </div>
+        <div class="head head-reports">
+          <h2>প্রতি মাসে পুরো হিসাব</h2>
+          <p>শুরুর ব্যালেন্স থেকে শেষ ব্যালেন্স, পাশে গত মাস। কোনো অঙ্কে ট্যাপ করলে তার পেছনের লেখাগুলো, আর লেখায় ট্যাপ করলে তার আসল মেসেজ।</p>
+        </div>
+        <div class="screens" role="group" aria-label="তিনটি হিসাব" tabindex="0">
+          <figure class="screen">
+            <img class="phone" src="img/cash-flow.webp" width="412" height="892" alt="নগদ প্রবাহের হিসাব: শুরুর ব্যালেন্স, এসেছে, খরচ, সঞ্চয়, ধার, ৩২০.০০ হিসাব মেলেনি আর শেষ ব্যালেন্স, প্রতিটির পাশে গত মাস।">
+            <figcaption>
+              <h3>নগদ প্রবাহ</h3>
+              <p>কী এল, কোথায় গেল, আর কত রইল।</p>
+            </figcaption>
+          </figure>
+          <figure class="screen">
+            <img class="phone" src="img/spending.webp" width="412" height="892" alt="খরচের হিসাব: ২২ ডিসেম্বর পর্যন্ত খরচ ৩৩,৮৭৮.৭০, নভেম্বরের পাশে, আর প্রতিটি খাত তার দলে।">
+            <figcaption>
+              <h3>খরচ</h3>
+              <p>নির্দিষ্ট খরচ, রোজকার খরচ, আর গত মাস থেকে বদল।</p>
+            </figcaption>
+          </figure>
+          <figure class="screen">
+            <img class="phone" src="img/trend.webp" width="412" height="892" alt="ধারার হিসাব: ছয় মাসের আয়ের পাশে খরচ, আর প্রতি মাসে কত রইল।">
+            <figcaption>
+              <h3>ধারা</h3>
+              <p>ছয় মাস, এক বছর, অথবা আপনার মেসেজে যত দিন আছে।</p>
+            </figcaption>
+          </figure>
         </div>
       </div>
     </section>
 
-    <section id="privacy" class="privacy-band">
+    <section class="inside">
       <div class="wrap">
-        <h2>কোনো তথ্য ফোন থেকে বাইরে যায় না।</h2>
-        <p class="lead">রিলিজ অ্যাপে অ্যান্ড্রয়েডের ইন্টারনেট অনুমতিই নেই। তাই কোনো তথ্য বাইরে পাঠানো সম্ভব নয়।</p>
-        <div class="two-col">
-          <div class="ruled-item">
-            <h3>প্রতিটি মেসেজের কী হয়</h3>
-            <p class="muted">শুধু পেমেন্ট মেসেজ আপনার ফোনের লোকাল ডেটাবেসে থাকে। কোড (OTP), অফার ও ব্যক্তিগত মেসেজ কখনো সংরক্ষণ হয় না।</p>
-          </div>
-          <div class="ruled-item">
-            <h3>নিজেই যাচাই করুন</h3>
-            <p class="muted">অ্যান্ড্রয়েড সেটিংস &rarr; অ্যাপস &rarr; বেঙ্গল লেজার &rarr; অনুমতি (ফোনভেদে নাম আলাদা হতে পারে) খুললেই দেখবেন কোনো নেটওয়ার্ক অনুমতি নেই।</p>
-          </div>
+        <h2>আরও যা আছে</h2>
+        <div class="cols">
+          <dl class="rules">
+            <div class="rule"><dt>সামনে আছে</dt><dd>আগের পেমেন্ট থেকে পাওয়া ভাড়া ও বিল, আপনার যোগ করা পার্সেল, আর এসবের পর মোটামুটি কত থাকবে।</dd></div>
+            <div class="rule"><dt>মানুষ ও পাওনা-দেনা</dt><dd>কে আপনাকে দেবে, আপনি কাকে দেবেন, আর কত দিন ধরে।</dd></div>
+            <div class="rule"><dt>চার্জ</dt><dd>ক্যাশ আউট ও সেন্ড মানির প্রতিটি ফি, মাস ও বছর ধরে যোগ করা।</dd></div>
+            <div class="rule"><dt>খোঁজা</dt><dd>“pathao ৩০০-এর বেশি” লিখুন, পেমেন্টগুলো আর তাদের মোট পেয়ে যাবেন।</dd></div>
+            <div class="rule"><dt>এসএমএস অনুমতি ছাড়া</dt><dd>এসএমএস পড়তে দিতে না চাইলে মেসেজ শেয়ার করুন, পেস্ট করুন, অথবা বিবরণী ফাইল আনুন।</dd></div>
+            <div class="rule"><dt>নতুন মেসেজ</dt><dd>অচেনা মেসেজে টাকার অঙ্ক, ব্যালেন্স ও নাম একবার দেখিয়ে দিন। পরেরটি অ্যাপ নিজেই পড়বে।</dd></div>
+          </dl>
+          <dl class="rules">
+            <div class="rule"><dt>বিবরণী</dt><dd>এক মাস, যেকোনো সময়সীমা, অথবা জুলাই থেকে জুনের জন্য পিডিএফ বা স্প্রেডশিট।</dd></div>
+            <div class="rule"><dt>হাতের টাকা</dt><dd>হাতে কত আছে একবার বলে দিন। এটিএম ও ক্যাশ আউট এতে যোগ হয়।</dd></div>
+            <div class="rule"><dt>ব্যাকআপ</dt><dd>একটি ফাইল, আপনার পাসফ্রেজে তালা দেওয়া, আপনি যেখানে চান সেখানে রাখা।</dd></div>
+            <div class="rule"><dt>বাংলা</dt><dd>পুরো অ্যাপ, বাংলা সংখ্যা ও তারিখসহ।</dd></div>
+            <div class="rule"><dt>অ্যাপ যা করতে পারে</dt><dd>অ্যাপটি কী কী করার অনুমতি পেয়েছে তা দেখানোর একটি পাতা, অ্যান্ড্রয়েড থেকেই পড়া।</dd></div>
+          </dl>
         </div>
+      </div>
+    </section>
+
+    <section id="privacy" class="band">
+      <div class="wrap pair">
+        <div class="pair-words">
+          <h2>এটি অনলাইনে যেতেই পারে না</h2>
+          <p class="lead">কোনো অ্যাপ ইন্টারনেট ব্যবহার করতে পারে কেবল সেই অনুমতি চাইলে। বেঙ্গল লেজার তা চায় না। তাই আপনি নিজে না পাঠালে এটি যা পড়ে তার কিছুই আপনার ফোন ছেড়ে যেতে পারে না।</p>
+          <h3 class="strong">নিজেই যাচাই করুন</h3>
+          <p>বেঙ্গল লেজারের অ্যাপ ইনফো খুলুন, তারপর অনুমতি, তিন ফোঁটা, আর সব অনুমতি। তালিকায় নেটওয়ার্ক ব্যবহারের কথা নেই। ফোনভেদে নামগুলো একটু আলাদা। অ্যাপ নিজেও একই তালিকা দেখায়, সেটিংসে “এই অ্যাপ যা করতে পারে” পাতায়। কোডও GitHub-এ আছে, যে কেউ পড়ে দেখতে পারেন এটি কী করে।</p>
+        </div>
+        <dl class="rules">
+          <div class="rule"><dt>পেমেন্ট এসএমএস</dt><dd>পড়া হয়, আর আসল মেসেজ পাশে রেখে আপনার খাতায় লেখা হয়।</dd></div>
+          <div class="rule"><dt>কোড ও অফার</dt><dd>বাদ পড়ে। কখনো রাখা হয় না।</dd></div>
+          <div class="rule"><dt>ব্যক্তিগত মেসেজ</dt><dd>ফোনেই দেখে বাদ দেওয়া হয়। কখনো রাখা হয় না।</dd></div>
+          <div class="rule"><dt>অচেনা ব্যাংক</dt><dd>কখনো আন্দাজ করা হয় না। আগে আপনাকে জিজ্ঞেস করা হয়।</dd></div>
+          <div class="rule"><dt>বিজ্ঞাপন ও অ্যাকাউন্ট</dt><dd>কোনোটিই নেই।</dd></div>
+        </dl>
       </div>
     </section>
 
     <section>
       <div class="wrap">
-        <h2>যেসব মেসেজ পড়ে</h2>
-        
-            <p class="muted"><strong>বাংলাদেশ (পরীক্ষিত):</strong></p>
-            <div class="senders-list">
-              <span class="sender-pill">bKash</span><span class="sender-pill">Nagad</span><span class="sender-pill">Pathao Pay</span><span class="sender-pill">DBBL</span><span class="sender-pill">EBL</span><span class="sender-pill">City Bank and AMEX</span><span class="sender-pill">Al-Arafah</span><span class="sender-pill">Midland</span>
-            </div>
-            <p class="muted" style="margin-top:20px;"><strong>পড়ে, এবং আগে জিজ্ঞেস করে:</strong></p>
-            <div class="senders-list">
-              <span class="sender-pill">ভারত: HDFC Bank, State Bank of India, Axis Bank</span>
-              <span class="sender-pill">কেনিয়া: M-PESA, Airtel Money, KCB, Equity Bank, Co-operative Bank</span>
-              <span class="sender-pill">নাইজেরিয়া: GTBank, Zenith Bank, Moniepoint, OPay</span>
-              <span class="sender-pill">দক্ষিণ আফ্রিকা: FNB, Absa, Capitec</span>
-            </div>
-            <p class="muted" style="margin-top:20px;"><strong>শিখছে:</strong></p>
-            <div class="senders-list">
-              <span class="sender-pill">পাকিস্তান (PKR)</span><span class="sender-pill">ফিলিপাইন (PHP)</span>
-            </div>
-            
+        <div class="pair">
+          <div class="pair-words">
+            <h2>প্রথম দিন থেকেই যেসব মেসেজ চেনে</h2>
+            <p class="lead">অন্য যেকোনো ব্যাংকের বেলায় অ্যাপ আপনাকে প্রথম মেসেজটি দেখায়, জিজ্ঞেস করে এটি কার অ্যাকাউন্ট, আর আপনার উত্তর মনে রাখে।</p>
+          </div>
+          <div class="reads">
+            <h3 class="label">বাংলাদেশ, পরীক্ষিত</h3>
+            <ul class="senders senders-four">
+            <li>বিকাশ</li>
+            <li>নগদ</li>
+            <li>পাঠাও পে</li>
+            <li>ডিবিবিএল</li>
+            <li>ইবিএল</li>
+            <li>সিটি ব্যাংক ও অ্যামেক্স</li>
+            <li>আল-আরাফাহ</li>
+            <li>মিডল্যান্ড</li>
+            </ul>
+            <h3 class="label">পড়ে, তবে আগে জিজ্ঞেস করে</h3>
+            <dl class="rules">
+            <div class="rule"><dt>ভারত</dt><dd><span lang="en">HDFC Bank, State Bank of India, Axis Bank</span></dd></div>
+            <div class="rule"><dt>কেনিয়া</dt><dd><span lang="en">M-PESA, Airtel Money, KCB, Equity Bank, Co-operative Bank</span></dd></div>
+            <div class="rule"><dt>নাইজেরিয়া</dt><dd><span lang="en">GTBank, Zenith Bank, Moniepoint, OPay</span></dd></div>
+            <div class="rule"><dt>দক্ষিণ আফ্রিকা</dt><dd><span lang="en">FNB, Absa, Capitec</span></dd></div>
+            </dl>
+            <h3 class="label">শিখছে</h3>
+            <ul class="senders">
+            <li>পাকিস্তান</li>
+            <li>ফিলিপাইন</li>
+            </ul>
+          </div>
+        </div>
+        <p class="small independent">বেঙ্গল লেজার স্বাধীন। এখানে নাম থাকা কোনো ব্যাংক বা ওয়ালেট এটি বানায়নি, তাদের সঙ্গে এর কোনো সম্পর্কও নেই।</p>
       </div>
     </section>
 
-    <section id="install">
+    <section id="install" class="install">
       <div class="wrap">
-        <h2>ইনস্টল</h2>
-        <div class="steps-grid">
-          <div class="step-card"><h3>১. অ্যাপ নামান</h3><p class="muted">প্রকাশিত হলে স্বাক্ষরিত APK নামান (অ্যান্ড্রয়েড ৭ বা নতুন)।</p></div>
-          <div class="step-card"><h3>২. এসএমএস অনুমতি দিন</h3><p class="muted">অ্যান্ড্রয়েড ১৩+ ফোনে অ্যাপ ইনফো থেকে সীমিত সেটিংস চালু করে এসএমএস দিন।</p></div>
-          <div class="step-card"><h3>৩. পুরোনো হিসাব আনুন</h3><p class="muted">একই কী দিয়ে স্বাক্ষরিত হলে সংস্করণ ১-এর হিসাব স্বয়ংক্রিয়ভাবে চলে আসে।</p></div>
+        <div class="head head-install">
+          <h2>নিজ হাতে ইনস্টল, তিন ধাপে</h2>
+          <div class="install-get">
+          <p class="not-out">প্রথম পাবলিক বিল্ড এখনো বের হয়নি।</p>
+          </div>
         </div>
-        
+        <ol class="steps">
+          <li>
+            <span class="num">১</span>
+            <h3>ফাইল নামিয়ে খুলুন</h3>
+            <p>ব্রাউজার জিজ্ঞেস করবে এটি অ্যাপ ইনস্টল করতে পারবে কি না। এই একটির জন্য অনুমতি দিন।</p>
+          </li>
+          <li>
+            <span class="num">২</span>
+            <h3>এসএমএস অনুমতি দিন</h3>
+            <p>অ্যান্ড্রয়েড আটকে দিলে অ্যাপ ইনফো খুলুন, তিন ফোঁটায় ট্যাপ করুন, তারপর সীমিত সেটিংসের অনুমতি দিন।</p>
+          </li>
+          <li>
+            <span class="num">৩</span>
+            <h3>হাতে কত আছে বলুন</h3>
+            <p>এই একটি কথাই কোনো মেসেজ জানে না। আপনার খাতা তৈরি।</p>
+          </li>
+        </ol>
+        <p class="small install-note">ফাইলটি আসে GitHub-এর রিলিজ পাতা থেকে। সংস্করণ ১ ব্যবহার করছেন? তার ওপরেই ইনস্টল করুন। আপনার খাতা চলে আসবে, আর পুরোনোটির একটি কপি থেকে যাবে।</p>
       </div>
     </section>
   </main>
 
-  <footer class="site-footer">
-    <div class="wrap footer-row">
-      <div><strong>বেঙ্গল লেজার</strong> · <a href="https://tanziro.com">tanziro.com</a> · <a href="https://github.com/tanzir71/bengal-ledger">GitHub-এ কোড</a></div>
-      <div>এই পাতায় দেখানো সব নাম, ব্যালেন্স ও নমুনা মেসেজ কাল্পনিক।</div>
+  <footer class="foot">
+    <div class="wrap foot-row">
+      <p class="foot-main"><svg class="mark" viewBox="0 0 28 26" aria-hidden="true" focusable="false"><rect class="mark-back" width="28" height="26"/><rect class="mark-line" x="4" y="5" width="20" height="3"/><rect class="mark-line" x="4" y="11.5" width="15" height="3"/><rect class="mark-line" x="4" y="18" width="22" height="3"/></svg><span>বেঙ্গল লেজার, <a href="https://tanziro.com">tanziro.com</a>-এর একটি টুল।</span></p>
+      <p class="foot-code"><a href="https://github.com/tanzir71/bengal-ledger">কোড GitHub-এ</a>।</p>
+      <p class="foot-note">এই পাতার সব অঙ্ক একটি বানানো মাসের।</p>
     </div>
   </footer>
 </body>

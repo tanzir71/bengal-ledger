@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -16,6 +18,7 @@ import 'package:bengal_ledger/parsing/models.dart';
 import 'package:bengal_ledger/parsing/packs/packs.dart';
 import 'package:bengal_ledger/screens/home_screen.dart';
 import 'package:bengal_ledger/screens/ledger_screen.dart';
+import 'package:bengal_ledger/screens/reports_screen.dart';
 import 'package:bengal_ledger/widgets/parts.dart';
 
 double _relativeLuminance(Color c) {
@@ -357,6 +360,113 @@ void main() {
       // Check version in pubspec.yaml is at least 2.0.0
       final pubspec = File('pubspec.yaml').readAsStringSync();
       expect(RegExp(r'^version:\s+2\.\d+\.\d+\+\d+', multiLine: true).hasMatch(pubspec), isTrue);
+
+      await tester.runAsync(() => store.disposeStore());
+    });
+
+    testWidgets(
+        'The five phone pictures of the landing page are the app\'s own '
+        'screens, drawn at two pixels to one', (tester) async {
+      // handover/07-landing-page.md: "Phone pictures: the app's own goldens
+      // from M9 at 2x". These are the screens of goldens 04, 23, 14, 20 and
+      // 21 on the same 412 by 892 phone, with two device pixels to each one.
+      // docs/build.py turns them into the WebP files of the page.
+      tester.view.physicalSize = const Size(824, 1784);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final expected = (jsonDecode(
+        File('handover/data/demo-month.json').readAsStringSync(),
+      ) as Map<String, dynamic>)['expect'] as Map<String, dynamic>;
+      final store = (await tester.runAsync(_loadDemoStore))!;
+      // An amount of the fixture as Bangladesh writes it: 83,761.80.
+      String plain(String key) {
+        final minor = (expected[key] as int).abs();
+        final frac = (minor % 100).toString().padLeft(2, '0');
+        var rest = (minor ~/ 100).toString();
+        if (rest.length <= 3) return '$rest.$frac';
+        final parts = <String>[rest.substring(rest.length - 3)];
+        rest = rest.substring(0, rest.length - 3);
+        while (rest.length > 2) {
+          parts.insert(0, rest.substring(rest.length - 2));
+          rest = rest.substring(0, rest.length - 2);
+        }
+        if (rest.isNotEmpty) parts.insert(0, rest);
+        return '${parts.join(',')}.$frac';
+      }
+
+      Widget home() => Scaffold(
+            body: HomeScreen(
+              store: store,
+              onOpenSearch: () {},
+              onOpenSettings: () {},
+              onOpenReview: () {},
+              onOpenAccount: (_) {},
+              onOpenGap: (_) {},
+              onOpenEntry: (_) {},
+              onSeeAllEntries: () {},
+              onOpenComingUp: () {},
+            ),
+          );
+      Widget reports(int tab) =>
+          Scaffold(body: ReportsScreen(store: store, initialTab: tab));
+
+      Future<void> picture(
+        String name,
+        ThemeData theme,
+        Widget screen,
+        List<String> words,
+      ) async {
+        await tester.pumpWidget(MaterialApp(
+          key: ValueKey('landing $name'),
+          theme: theme,
+          home: screen,
+        ));
+        await tester.pumpAndSettle();
+        // The phone is the one the other goldens are drawn on.
+        expect(
+          tester.view.physicalSize / tester.view.devicePixelRatio,
+          const Size(412, 892),
+        );
+        for (final w in words) {
+          expect(find.textContaining(w, findRichText: true), findsWidgets,
+              reason: '$name: $w');
+        }
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/landing/$name.png'),
+        );
+        // A PNG keeps its width and height in bytes 16 to 23.
+        final bytes = File('test/goldens/landing/$name.png').readAsBytesSync();
+        final size = ByteData.sublistView(bytes, 16, 24);
+        expect(size.getUint32(0), 824, reason: '$name is two pixels to one');
+        expect(size.getUint32(4), 1784, reason: '$name is two pixels to one');
+      }
+
+      await picture('home', LedgerTheme.light(), home(), [
+        'Total balance',
+        plain('youHaveMinor'),
+        '${expected['reviewCount']} messages need a quick look',
+      ]);
+      await picture('cash-flow-dark', LedgerTheme.dark(), reports(0), [
+        'Closing balance, 22 December',
+        plain('closingMinor'),
+      ]);
+      await picture('cash-flow', LedgerTheme.light(), reports(0), [
+        'Opening balance',
+        plain('openingMinor'),
+        'Not explained',
+      ]);
+      await picture('spending', LedgerTheme.light(), reports(1), [
+        'Fixed',
+        'Everyday',
+        plain('spentMinor'),
+      ]);
+      await picture('trend', LedgerTheme.light(), reports(2), [
+        'Dec so far',
+        plain('averageLeftMinor'),
+      ]);
 
       await tester.runAsync(() => store.disposeStore());
     });

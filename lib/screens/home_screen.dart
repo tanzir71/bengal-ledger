@@ -18,6 +18,9 @@ class HomeScreen extends StatefulWidget {
   final VoidCallback onOpenSearch;
   final VoidCallback onOpenSettings;
   final VoidCallback onOpenReview;
+
+  /// The link of the line that says what an update changed.
+  final ValueChanged<UpdateNotice>? onOpenUpdated;
   final ValueChanged<Account> onOpenAccount;
   final ValueChanged<BalanceCheck>? onOpenGap;
   final ValueChanged<LedgerMessage>? onOpenNotConfirmed;
@@ -33,6 +36,7 @@ class HomeScreen extends StatefulWidget {
     required this.onOpenSearch,
     required this.onOpenSettings,
     required this.onOpenReview,
+    this.onOpenUpdated,
     required this.onOpenAccount,
     this.onOpenGap,
     this.onOpenNotConfirmed,
@@ -51,6 +55,7 @@ class HomeScreen extends StatefulWidget {
 typedef _TotalStep = ({int ms, int total, String? note});
 
 class _HomeScreenState extends State<HomeScreen> {
+  bool _updateNoticeShown = false;
   int _rangeIndex = 0; // 0 = Month, 1 = 3 months, 2 = Year, 3 = All
   int? _scrubIdx;
   bool _totalInBar = false;
@@ -290,6 +295,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final latest = _latest(store.filteredEntries, now);
     final reviewCount = store.reviewCount;
+    final updateNotice = store.updateNotice;
+    if (updateNotice != null && !_updateNoticeShown) {
+      // It has been on screen: the next time the app opens it is gone.
+      _updateNoticeShown = true;
+      store.updateNoticeShown();
+    }
 
     final children = <Widget>[
       // Part two: one chip group under the top bar, when anything is marked.
@@ -442,6 +453,39 @@ class _HomeScreenState extends State<HomeScreen> {
               quieter: true,
               onTap: () => widget.onOpenAccount(acc),
             ),
+      ],
+
+      // Once, after the update of a ledger kept by an earlier version: what
+      // is now counted another way, with a link to those entries. Not
+      // drawn in `05`: the Review strip's own parts.
+      if (updateNotice != null) ...[
+        const SizedBox(height: LedgerTokens.space16),
+        Material(
+          color: p.sunken,
+          borderRadius: BorderRadius.circular(LedgerTokens.radiusPanel),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(LedgerTokens.radiusPanel),
+            onTap: widget.onOpenUpdated == null
+                ? null
+                : () => widget.onOpenUpdated!(updateNotice),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 48),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      updateNotice.text(s),
+                      style: LedgerTokens.strong(p.ink),
+                    ),
+                  ),
+                  if (widget.onOpenUpdated != null)
+                    Icon(Icons.chevron_right, size: 20, color: p.ink2),
+                ],
+              ),
+            ),
+          ),
+        ),
       ],
 
       // The Review strip shows only when something waits.

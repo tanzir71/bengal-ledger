@@ -33,11 +33,6 @@ class _SearchScreenState extends State<SearchScreen> {
   String _query = '';
 
   /// The words the reader knows for a month, in the order of the year.
-  static const _monthWords = [
-    'january', 'february', 'march', 'april', 'may', 'june',
-    'july', 'august', 'september', 'october', 'november', 'december',
-  ];
-
   @override
   void initState() {
     super.initState();
@@ -69,20 +64,17 @@ class _SearchScreenState extends State<SearchScreen> {
     bool cash = false,
     bool kind = false,
   }) {
-    return [
-      for (final t in f.terms)
-        if (t != term) t,
-      if (f.overMinor != null && !over) 'over ${f.overMinor! ~/ 100}',
-      if (f.underMinor != null && !under) 'under ${f.underMinor! ~/ 100}',
-      if (f.month != null && !month) 'in ${_monthWords[f.month! - 1]}',
-      if (f.cashOnly && !cash) 'cash',
-      if (f.kind != null && !kind)
-        switch (f.kind!) {
-          EntryKind.move => 'moved',
-          EntryKind.spend => 'spent',
-          _ => 'got',
-        },
-    ].join(' ');
+    return SearchFilter(
+      terms: [
+        for (final t in f.terms)
+          if (t != term) t,
+      ],
+      overMinor: over ? null : f.overMinor,
+      underMinor: under ? null : f.underMinor,
+      month: month ? null : f.month,
+      cashOnly: f.cashOnly && !cash,
+      kind: kind ? null : f.kind,
+    ).toQuery(bangla: widget.store?.strings.isBangla ?? false);
   }
 
   @override

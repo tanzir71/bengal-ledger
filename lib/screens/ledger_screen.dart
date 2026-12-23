@@ -28,6 +28,11 @@ class LedgerScreen extends StatefulWidget {
   /// A row of Reports opens the ledger with its own filter.
   final String? initialCategory;
 
+  /// Only these entries, of any month, under a chip with [onlyLabel]: the
+  /// link of the line that says what an update changed.
+  final Set<int>? onlyEntryIds;
+  final String? onlyLabel;
+
   const LedgerScreen({
     super.key,
     required this.store,
@@ -38,6 +43,8 @@ class LedgerScreen extends StatefulWidget {
     this.initialKind,
     this.initialMonthKey,
     this.initialCategory,
+    this.onlyEntryIds,
+    this.onlyLabel,
   });
 
   @override
@@ -49,6 +56,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
   String? _kind;
   String? _monthKey;
   String? _category;
+  Set<int>? _onlyIds;
 
   static const _kinds = [
     EntryKind.spend,
@@ -63,7 +71,10 @@ class _LedgerScreenState extends State<LedgerScreen> {
     _accountId = widget.initialAccountId;
     _kind = widget.initialKind;
     _category = widget.initialCategory;
-    _monthKey = widget.initialMonthKey ?? _keyOf(widget.store.now);
+    _onlyIds = widget.onlyEntryIds;
+    // Entries picked out one by one may be of any month.
+    _monthKey = widget.initialMonthKey ??
+        (_onlyIds != null ? null : _keyOf(widget.store.now));
   }
 
   static String _keyOf(DateTime dt) =>
@@ -415,6 +426,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
     );
 
     final filtered = allEntries.where((e) {
+      if (_onlyIds != null && !_onlyIds!.contains(e.id)) return false;
       if (_accountId != null &&
           e.accountId != _accountId &&
           e.toAccountId != _accountId) {
@@ -452,7 +464,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
     );
 
     // Open gaps that fit the account and the month.
-    final openGaps = _kind != null || _category != null
+    final openGaps = _kind != null || _category != null || _onlyIds != null
         ? const <ComputedCheck>[]
         : store.computedChecks.where((c) {
             if (c.state != CheckState.open) return false;
@@ -568,6 +580,17 @@ class _LedgerScreenState extends State<LedgerScreen> {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
+                      if (_onlyIds != null) ...[
+                        LedgerChip(
+                          label: widget.onlyLabel ??
+                              s.format('entries_count', {
+                                'count': s.number(_onlyIds!.length),
+                              }),
+                          selected: true,
+                          onTap: () => setState(() => _onlyIds = null),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       if (_category != null) ...[
                         LedgerChip(
                           label: s.category(_category!),

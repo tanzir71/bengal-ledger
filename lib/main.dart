@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'app/ledger_store.dart';
@@ -32,6 +34,7 @@ import 'screens/statement_screen.dart';
 import 'screens/what_app_can_do_screen.dart';
 import 'screens/where_you_bank_screen.dart';
 import 'screens/year_screen.dart';
+import 'widgets/parts.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -54,6 +57,10 @@ class BengalLedgerApp extends StatefulWidget {
   /// The time, for the lock. Tests give their own.
   final DateTime Function() clock;
 
+  /// Where an old ledger that this version could not read is saved. Left
+  /// out, the phone asks where. True when the file was written.
+  final Future<bool> Function(String name, Uint8List bytes)? saveOldLedger;
+
   /// How long the app may be away before it asks to be unlocked again.
   static const Duration lockAfter = Duration(minutes: 1);
 
@@ -63,6 +70,7 @@ class BengalLedgerApp extends StatefulWidget {
     this.incoming = const AndroidIncomingSource(),
     this.proofSource,
     this.clock = DateTime.now,
+    this.saveOldLedger,
   });
 
   @override
@@ -83,7 +91,11 @@ class _BengalLedgerAppState extends State<BengalLedgerApp>
   bool _takingIncoming = false;
 
   /// Unlocked, past the first run, and ready: the ledger is on screen.
-  bool get _open => _store.ready && !_store.locked && _store.firstRunDone;
+  bool get _open =>
+      _store.ready &&
+      !_store.oldLedgerUnread &&
+      !_store.locked &&
+      _store.firstRunDone;
 
   @override
   void initState() {
@@ -216,6 +228,15 @@ class _BengalLedgerAppState extends State<BengalLedgerApp>
       );
     }
 
+    // The update of a ledger kept by an earlier version did not go through.
+    // The old file is as it was.
+    if (_store.oldLedgerUnread) {
+      return _OldLedgerSafe(
+        store: _store,
+        save: widget.saveOldLedger ?? _saveWithPhone,
+      );
+    }
+
     if (!_store.firstRunDone) {
       return FirstRunFlow(
         store: _store,
@@ -251,6 +272,7 @@ class _BengalLedgerAppState extends State<BengalLedgerApp>
             ),
           ),
           onOpenReview: () => _push((_) => ReviewScreen(store: _store)),
+          onOpenUpdated: _openUpdated,
           onOpenAccount: _openAccount,
           onOpenGap: (BalanceCheck chk) {
             final computed = _store.computedChecks
@@ -338,6 +360,34 @@ class _BengalLedgerAppState extends State<BengalLedgerApp>
         (_) => ComingUpScreen(store: _store, daysCovered: _daysCovered()),
       );
 
+  /// The entries an update now counts another way, in the ledger. The line
+  /// on Home that led here has done its work.
+  void _openUpdated(UpdateNotice notice) {
+    unawaited(_store.updateNoticeDone());
+    _push(
+      (ctx) => Scaffold(
+        backgroundColor: LedgerPalette.of(ctx).canvas,
+        appBar: AppBar(),
+        body: LedgerScreen(
+          store: _store,
+          onOpenEntry: _openEntry,
+          onOpenGap: _openGap,
+          onlyEntryIds: notice.entryIds,
+          onlyLabel: _store.strings.t('update_chip'),
+        ),
+      ),
+    );
+  }
+
+  Future<bool> _saveWithPhone(String name, Uint8List bytes) async {
+    final saved = await FilePicker.saveFile(
+      fileName: name,
+      bytes: bytes,
+      dialogTitle: _store.strings.t('old_ledger_file_title'),
+    );
+    return saved != null;
+  }
+
   /// Screen 06 over the tabs, with the filter of the row that opened it.
   void _openLedger({String? kind, String? category, String? monthKey}) {
     _push(
@@ -410,5 +460,76 @@ class _BengalLedgerAppState extends State<BengalLedgerApp>
 
   void _openGap(ComputedCheck c) {
     _push((_) => MissingMoneyScreen(store: _store, check: c));
+  }
+}
+
+/// "Your old ledger is safe. This update could not read it.", with the
+/// option to export it. Not drawn in `05`: a title, a line and one button.
+class _OldLedgerSafe extends StatefulWidget {
+  final LedgerStore store;
+  final Future<bool> Function(String name, Uint8List bytes) save;
+
+  const _OldLedgerSafe({required this.store, required this.save});
+
+  @override
+  State<_OldLedgerSafe> createState() => _OldLedgerSafeState();
+}
+
+class _OldLedgerSafeState extends State<_OldLedgerSafe> {
+  bool _busy = false;
+
+  /// What the last export came to, said under the button.
+  String? _said;
+
+  Future<void> _export() async {
+    final s = widget.store.strings;
+    setState(() => _busy = true);
+    var saved = false;
+    try {
+      final bytes = await widget.store.oldLedgerBytes();
+      if (bytes != null) {
+        saved = await widget.save('bengal-ledger-old.db', bytes);
+      }
+    } catch (_) {
+      saved = false;
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _said = s.t(saved ? 'old_ledger_exported' : 'old_ledger_not_exported');
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = LedgerPalette.of(context);
+    final s = widget.store.strings;
+    return Scaffold(
+      backgroundColor: p.canvas,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(LedgerTokens.sidePadding),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(s.t('app_name'), style: LedgerTokens.title(p.ink)),
+              const SizedBox(height: LedgerTokens.space12),
+              Text(s.t('old_ledger_safe'), style: LedgerTokens.body(p.ink)),
+              const SizedBox(height: LedgerTokens.space20),
+              LedgerButton(
+                label: s.t('old_ledger_export'),
+                expand: true,
+                onPressed: _busy ? null : _export,
+              ),
+              if (_said != null) ...[
+                const SizedBox(height: LedgerTokens.space12),
+                Text(_said!, style: LedgerTokens.small(p.ink2)),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

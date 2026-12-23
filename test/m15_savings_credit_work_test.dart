@@ -15,6 +15,9 @@ import 'package:bengal_ledger/parsing/message_reader.dart';
 import 'package:bengal_ledger/parsing/packs/packs.dart';
 import 'package:bengal_ledger/platform/inbox_source.dart';
 import 'package:bengal_ledger/screens/home_screen.dart';
+import 'package:bengal_ledger/screens/ledger_screen.dart';
+import 'package:bengal_ledger/screens/reports_screen.dart';
+import 'package:bengal_ledger/widgets/parts.dart';
 
 import 'support/review_answers.dart';
 
@@ -93,6 +96,34 @@ Future<
     answered: answered,
   );
 }
+
+/// The one message for work: money into the till, which prints its own
+/// balance. It is read, answered "yes" and the store reloads.
+Future<void> _receiveIntoTheTill(LedgerStore store) async {
+  final sync = InboxSyncService(
+    repos: store.repos!,
+    inboxSource: FakeInboxSource(const []),
+    reader: MessageReader(
+      primaryPack: PackRegistry.kenya,
+      activePacks: [PackRegistry.kenya],
+    ),
+  );
+  final pochiAt =
+      DateTime.parse('2026-12-23T08:40:00+03:00').millisecondsSinceEpoch;
+  await sync.ingestMessages([
+    InboxSms(
+      sender: 'MPESA',
+      body: _tillMessage,
+      receivedAtMs: pochiAt,
+    ),
+  ], nowMs: pochiAt);
+  await answerEveryIsThisRight(sync, store.repos!, nowMs: pochiAt);
+  await store.reload();
+}
+
+/// It says Ksh200.00 came in and the till holds Ksh1,200.00.
+const _tillMessage =
+    'UL23AB78CD Confirmed.You have received Ksh200.00 from JANE DOE 0733***222 on 23/12/26 at 8:40 AM New Pochi balance is Ksh1,200.00.';
 
 void main() {
   sqfliteFfiInit();
@@ -241,24 +272,7 @@ void main() {
       expect(figures(), fromFixture);
 
       // Ingest Pochi sample (marked work)
-      final sync = InboxSyncService(
-        repos: store.repos!,
-        inboxSource: FakeInboxSource(const []),
-        reader: MessageReader(
-          primaryPack: PackRegistry.kenya,
-          activePacks: [PackRegistry.kenya],
-        ),
-      );
-      final pochiAt = DateTime.parse('2026-12-23T08:40:00+03:00').millisecondsSinceEpoch;
-      await sync.ingestMessages([
-        InboxSms(
-          sender: 'MPESA',
-          body: 'UL23AB78CD Confirmed.You have received Ksh200.00 from JANE DOE 0733***222 on 23/12/26 at 8:40 AM New Pochi balance is Ksh1,200.00.',
-          receivedAtMs: pochiAt,
-        ),
-      ], nowMs: pochiAt);
-      await answerEveryIsThisRight(sync, store.repos!, nowMs: pochiAt);
-      await store.reload();
+      await _receiveIntoTheTill(store);
 
       expect(store.hasWorkItems, isTrue);
 
@@ -294,6 +308,146 @@ void main() {
       }
 
       await store.disposeStore();
+    });
+
+    testWidgets('The three chips are tapped on Home, Ledger and Reports, and each changes what is shown', (tester) async {
+      tester.view.physicalSize = const Size(412, 892);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final loaded = (await tester.runAsync(_loadKenyaWeek))!;
+      final store = loaded.store;
+      final weekTotal = loaded.exp['totalBalanceMinor'] as int;
+      final weekEntries = loaded.exp['entries'] as int;
+      // What the till's one message prints.
+      const tillTotal = 120000;
+      const tillSender = 'JANE DOE 0733***222';
+      expect(_tillMessage, contains(tillSender));
+
+      Finder chipOf(String label) => find.widgetWithText(LedgerChip, label);
+      bool chosen(String label) =>
+          tester.widget<LedgerChip>(chipOf(label)).selected;
+      Future<void> choose(String label) async {
+        await tester.ensureVisible(chipOf(label));
+        await tester.tap(chipOf(label));
+        await tester.pumpAndSettle();
+      }
+
+      // Under a builder that listens to the store, as the app's shell holds
+      // its tabs.
+      Future<void> show(String key, Widget Function() screen) async {
+        await tester.pumpWidget(MaterialApp(
+          key: ValueKey(key),
+          theme: LedgerTheme.light(),
+          home: ListenableBuilder(
+            listenable: store,
+            builder: (_, __) => Scaffold(body: screen()),
+          ),
+        ));
+        await tester.pumpAndSettle();
+      }
+
+      Widget home() => HomeScreen(
+            store: store,
+            onOpenSearch: () {},
+            onOpenSettings: () {},
+            onOpenReview: () {},
+            onOpenAccount: (_) {},
+            onOpenGap: (_) {},
+            onOpenEntry: (_) {},
+            onSeeAllEntries: () {},
+            onOpenComingUp: () {},
+          );
+      // The total on Home, as its digits: 11,348.50 is 1134850.
+      String homeTotal() {
+        final total = tester.widget<SplitMoneyText>(
+          find.byType(SplitMoneyText).first,
+        );
+        return '${total.whole}${total.decimal}'
+            .replaceAll(RegExp(r'[^0-9]'), '');
+      }
+
+      // Nothing is for work yet: no chips anywhere.
+      await show('home before', home);
+      for (final label in ['All', 'Personal', 'Work']) {
+        expect(chipOf(label), findsNothing, reason: label);
+      }
+      expect(homeTotal(), '$weekTotal');
+
+      await tester.runAsync(() => _receiveIntoTheTill(store));
+      expect(store.hasWorkItems, isTrue);
+
+      // Home.
+      await show('home', home);
+      for (final label in ['All', 'Personal', 'Work']) {
+        expect(chipOf(label), findsOneWidget, reason: label);
+      }
+      expect(chosen('All'), isTrue);
+      expect(homeTotal(), '${weekTotal + tillTotal}');
+
+      await choose('Personal');
+      expect(store.purseFilter, Purse.personal);
+      expect(chosen('Personal'), isTrue);
+      expect(chosen('All'), isFalse);
+      expect(homeTotal(), '$weekTotal');
+      expect(find.text('Pochi'), findsNothing);
+
+      await choose('Work');
+      expect(store.purseFilter, Purse.work);
+      expect(chosen('Work'), isTrue);
+      expect(homeTotal(), '$tillTotal');
+      expect(find.text('Pochi'), findsWidgets);
+      expect(find.text('M-PESA'), findsNothing);
+
+      await choose('All');
+      expect(store.purseFilter, 'all');
+      expect(homeTotal(), '${weekTotal + tillTotal}');
+
+      // Ledger: the same three chips, and the entries follow them.
+      await show(
+        'ledger',
+        () => LedgerScreen(store: store, onOpenEntry: (_) {}),
+      );
+      for (final label in ['All', 'Personal', 'Work']) {
+        expect(chipOf(label), findsOneWidget, reason: 'ledger $label');
+      }
+      expect(store.filteredEntries, hasLength(weekEntries + 1));
+      await choose('Work');
+      expect(store.purseFilter, Purse.work);
+      expect(chosen('Work'), isTrue);
+      expect(store.filteredEntries, hasLength(1));
+      // The one row is the till's, named as the message names the sender,
+      // and the line above it counts that one entry.
+      expect(find.text(tillSender), findsOneWidget);
+      expect(find.text('+200.00'), findsOneWidget);
+      await choose('Personal');
+      expect(store.purseFilter, Purse.personal);
+      expect(store.filteredEntries, hasLength(weekEntries));
+      // The till's row is gone. The same sender is still there once: the
+      // week pays that person from M-PESA.
+      expect(find.text('+200.00'), findsNothing);
+      expect(find.text(tillSender), findsOneWidget);
+      await choose('All');
+      expect(store.purseFilter, 'all');
+
+      // Reports: the same three chips.
+      await show('reports', () => ReportsScreen(store: store));
+      for (final label in ['All', 'Personal', 'Work']) {
+        expect(chipOf(label), findsOneWidget, reason: 'reports $label');
+      }
+      await choose('Work');
+      expect(store.purseFilter, Purse.work);
+      expect(chosen('Work'), isTrue);
+      await choose('Personal');
+      expect(store.purseFilter, Purse.personal);
+      expect(chosen('Personal'), isTrue);
+      expect(chosen('Work'), isFalse);
+      await choose('All');
+      expect(store.purseFilter, 'all');
+      expect(chosen('All'), isTrue);
+
+      await tester.runAsync(() => store.disposeStore());
     });
 
     testWidgets('Screen 31 Home Kenya renders KSh 11,348.50, M-Shwari Put away, and matches golden', (tester) async {

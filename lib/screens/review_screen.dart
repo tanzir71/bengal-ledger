@@ -476,6 +476,18 @@ class _ReviewScreenState extends State<ReviewScreen> {
     if (asksAccount) {
       title = s.t('ask_whose_account');
       note = s.format('review_account_note', {'sender': msg.sender});
+    } else if (item.kept != null) {
+      // A row of a ledger kept by version 1. Its amount is counted until
+      // the user says. Not drawn in `05`: the parts of "Is this right?".
+      title = s.t('ask_is_this_right');
+      final old = _money(item.kept!.amountMinor);
+      final read = item.readAmountMinor;
+      note = read != null && read != item.kept!.amountMinor
+          ? s.format('review_old_amount_note', {
+              'old': old,
+              'new': _money(read),
+            })
+          : s.format('review_old_row_note', {'old': old});
     } else if (readInFull) {
       title = s.t('ask_is_this_right');
       note = s.t('review_right_note');

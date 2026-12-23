@@ -23,13 +23,28 @@ class ReviewItem {
   final Reading? reading;
   final LedgerQuestion? question;
 
-  const ReviewItem.forMessage(this.type, LedgerMessage this.message, this.reading)
-      : question = null;
+  /// The row a ledger kept by version 1 has for this message. It stays
+  /// counted, with version 1's amount, until the user answers. [reading]
+  /// then holds that amount, kind and direction: the answer filled in.
+  final LedgerEntry? kept;
+
+  /// The amount the new reader finds in the message of a [kept] row.
+  final int? readAmountMinor;
+
+  const ReviewItem.forMessage(
+    this.type,
+    LedgerMessage this.message,
+    this.reading, {
+    this.kept,
+    this.readAmountMinor,
+  }) : question = null;
 
   const ReviewItem.forQuestion(LedgerQuestion this.question)
       : type = ReviewItemType.question,
         message = null,
-        reading = null;
+        reading = null,
+        kept = null,
+        readAmountMinor = null;
 
   /// Stays the same while the item waits, so the screen can keep its place.
   String get key => question != null ? 'q${question!.id}' : 'm${message!.id}';

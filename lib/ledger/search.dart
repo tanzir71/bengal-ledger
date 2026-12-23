@@ -34,6 +34,84 @@ class SearchFilter {
     'January', 'February', 'March', 'April', 'May', 'June',
     'July', 'August', 'September', 'October', 'November', 'December',
   ];
+
+  /// What was understood, written as a search that reads the same: in
+  /// English words, or in the Bangla words the app itself uses.
+  String toQuery({bool bangla = false}) {
+    String whole(int minor) {
+      final text = '${minor ~/ 100}';
+      return bangla ? SearchWords.banglaDigits(text) : text;
+    }
+
+    return [
+      ...terms,
+      if (overMinor != null)
+        bangla
+            ? '${whole(overMinor!)}${SearchWords.bnOf} ${SearchWords.bnOver.first}'
+            : 'over ${whole(overMinor!)}',
+      if (underMinor != null)
+        bangla
+            ? '${whole(underMinor!)}${SearchWords.bnOf} ${SearchWords.bnUnder.first}'
+            : 'under ${whole(underMinor!)}',
+      if (month != null)
+        bangla
+            ? '${SearchWords.bnMonths[month! - 1]} ${SearchWords.bnInMonth.first}'
+            : 'in ${_monthFullNames[month! - 1].toLowerCase()}',
+      if (cashOnly) bangla ? SearchWords.bnCash.first : 'cash',
+      if (kind != null)
+        switch (kind!) {
+          'move' => bangla ? SearchWords.bnMoved.first : 'moved',
+          'spend' => bangla ? SearchWords.bnSpent.first : 'spent',
+          _ => bangla ? SearchWords.bnGot.first : 'got',
+        },
+    ].join(' ');
+  }
+}
+
+/// The Bangla words the search reads beside the English ones. The first of
+/// each list is the app's own word, the one its chips show.
+class SearchWords {
+  /// "৩০০-এর বেশি": the amount, this, then more or less.
+  static const bnOf = '-এর';
+  static const bnOver = ['বেশি', 'উপরে', 'ওপরে'];
+  static const bnUnder = ['কম', 'নিচে', 'নীচে'];
+
+  /// What may stand between the amount and "more" or "less".
+  static const bnAmountLinks = ['-এর', 'এর', 'র', '-র', 'টাকার', 'টাকা'];
+
+  static const bnMonths = [
+    'জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল',
+    'মে', 'জুন', 'জুলাই', 'আগস্ট',
+    'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর',
+  ];
+
+  /// "নভেম্বর মাসে", and the endings of "নভেম্বরে", "জানুয়ারিতে", "জুলাইয়ে".
+  static const bnInMonth = ['মাসে', 'মাস', 'মাসের'];
+  static const bnMonthEndings = ['ে', 'তে', 'য়ে', 'এ', '-এ', '-তে'];
+
+  static const bnCash = ['হাতে', 'নগদ', 'ক্যাশ'];
+  static const bnMoved = ['স্থানান্তর', 'সরানো'];
+  static const bnSpent = ['খরচ'];
+  static const bnGot = ['পেয়েছি', 'আয়'];
+
+  static String banglaDigits(String text) => text.replaceAllMapped(
+        RegExp('[0-9]'),
+        (m) => String.fromCharCode(m.group(0)!.codeUnitAt(0) - 0x30 + 0x09E6),
+      );
+
+  /// One way of writing for what is typed and what is looked through:
+  /// Latin digits, small letters, and one form for the Bangla letters that
+  /// can be typed in two.
+  static String tidy(String raw) => raw
+      .replaceAllMapped(
+        RegExp('[\u09E6-\u09EF]'),
+        (m) => String.fromCharCode(m.group(0)!.codeUnitAt(0) - 0x09E6 + 0x30),
+      )
+      .replaceAll('\u09AF\u09BC', '\u09DF')
+      .replaceAll('\u09A1\u09BC', '\u09DC')
+      .replaceAll('\u09A2\u09BC', '\u09DD')
+      .replaceAll(RegExp('[\u200B-\u200D]'), '')
+      .toLowerCase();
 }
 
 class SearchResult {
@@ -71,15 +149,47 @@ class SearchEngine {
     'dec': 12, 'december': 12,
   };
 
+  static final Set<String> _bnOver = SearchWords.bnOver.map(SearchWords.tidy).toSet();
+  static final Set<String> _bnUnder =
+      SearchWords.bnUnder.map(SearchWords.tidy).toSet();
+  static final Set<String> _bnLinks =
+      SearchWords.bnAmountLinks.map(SearchWords.tidy).toSet();
+  static final List<String> _bnMonths =
+      SearchWords.bnMonths.map(SearchWords.tidy).toList();
+  static final Set<String> _bnInMonth =
+      SearchWords.bnInMonth.map(SearchWords.tidy).toSet();
+  static final List<String> _bnMonthEndings =
+      SearchWords.bnMonthEndings.map(SearchWords.tidy).toList();
+  static final Set<String> _bnCash = SearchWords.bnCash.map(SearchWords.tidy).toSet();
+  static final Set<String> _bnMoved =
+      SearchWords.bnMoved.map(SearchWords.tidy).toSet();
+  static final Set<String> _bnSpent =
+      SearchWords.bnSpent.map(SearchWords.tidy).toSet();
+  static final Set<String> _bnGot = SearchWords.bnGot.map(SearchWords.tidy).toSet();
+
+  /// A whole amount as typed: "300", "1,200", or with the sign of a
+  /// currency in front of it.
+  static int? _whole(String token) => int.tryParse(
+        token.replaceAll(RegExp(r'[\p{Sc},]', unicode: true), ''),
+      );
+
+  static final RegExp _amountThenRest =
+      RegExp(r'^(\p{Sc}?\d[\d,]*)(.*)$', unicode: true);
+
+  /// The month of "নভেম্বরে": a month's name with the ending that says "in".
+  static int? _bnMonthWithEnding(String token) {
+    for (var m = 0; m < _bnMonths.length; m++) {
+      if (!token.startsWith(_bnMonths[m])) continue;
+      final ending = token.substring(_bnMonths[m].length);
+      if (_bnMonthEndings.contains(ending)) return m + 1;
+    }
+    return null;
+  }
+
   static SearchFilter parseQuery(String raw) {
     // An amount typed in Bangla digits reads the same as one in Latin digits.
-    final tokens = raw
-        .replaceAllMapped(
-          RegExp('[\u09E6-\u09EF]'),
-          (m) => String.fromCharCode(m.group(0)!.codeUnitAt(0) - 0x09E6 + 0x30),
-        )
+    final tokens = SearchWords.tidy(raw)
         .trim()
-        .toLowerCase()
         .split(RegExp(r'\s+'))
         .where((t) => t.isNotEmpty)
         .toList();
@@ -94,7 +204,7 @@ class SearchEngine {
     for (int i = 0; i < tokens.length; i++) {
       final tok = tokens[i];
       if ((tok == 'over' || tok == 'above' || tok == '>') && i + 1 < tokens.length) {
-        final n = int.tryParse(tokens[i + 1].replaceAll(',', ''));
+        final n = _whole(tokens[i + 1]);
         if (n != null) {
           overMinor = n * 100;
           i++;
@@ -102,11 +212,35 @@ class SearchEngine {
         }
       }
       if ((tok == 'under' || tok == 'below' || tok == '<') && i + 1 < tokens.length) {
-        final n = int.tryParse(tokens[i + 1].replaceAll(',', ''));
+        final n = _whole(tokens[i + 1]);
         if (n != null) {
           underMinor = n * 100;
           i++;
           continue;
+        }
+      }
+      // Bangla puts the amount first: "৩০০-এর বেশি", "৩০০ টাকার কম".
+      final amount = _amountThenRest.firstMatch(tok);
+      if (amount != null) {
+        final n = _whole(amount.group(1)!);
+        final joined = amount.group(2)!;
+        var next = i + 1;
+        if (joined.isEmpty && next < tokens.length && _bnLinks.contains(tokens[next])) {
+          next++;
+        }
+        if (n != null &&
+            (joined.isEmpty || _bnLinks.contains(joined)) &&
+            next < tokens.length) {
+          if (_bnOver.contains(tokens[next])) {
+            overMinor = n * 100;
+            i = next;
+            continue;
+          }
+          if (_bnUnder.contains(tokens[next])) {
+            underMinor = n * 100;
+            i = next;
+            continue;
+          }
         }
       }
       if (tok == 'in' && i + 1 < tokens.length && _monthMap.containsKey(tokens[i + 1])) {
@@ -114,19 +248,31 @@ class SearchEngine {
         i++;
         continue;
       }
-      if (tok == 'cash') {
+      // "নভেম্বর মাসে" and "নভেম্বরে". The name alone is a word to look for.
+      final bnMonth = _bnMonths.indexOf(tok);
+      if (bnMonth >= 0 && i + 1 < tokens.length && _bnInMonth.contains(tokens[i + 1])) {
+        month = bnMonth + 1;
+        i++;
+        continue;
+      }
+      final bnMonthIn = _bnMonthWithEnding(tok);
+      if (bnMonthIn != null) {
+        month = bnMonthIn;
+        continue;
+      }
+      if (tok == 'cash' || _bnCash.contains(tok)) {
         cashOnly = true;
         continue;
       }
-      if (tok == 'moved' || tok == 'move') {
+      if (tok == 'moved' || tok == 'move' || _bnMoved.contains(tok)) {
         kind = 'move';
         continue;
       }
-      if (tok == 'spent' || tok == 'spend') {
+      if (tok == 'spent' || tok == 'spend' || _bnSpent.contains(tok)) {
         kind = 'spend';
         continue;
       }
-      if (tok == 'income' || tok == 'got') {
+      if (tok == 'income' || tok == 'got' || _bnGot.contains(tok)) {
         kind = 'income';
         continue;
       }
@@ -178,12 +324,12 @@ class SearchEngine {
         if (acc == null || acc.type != 'cash') continue;
       }
       if (filter.terms.isNotEmpty) {
-        final haystack = [
+        final haystack = SearchWords.tidy([
           e.party ?? '',
           e.category ?? '',
           e.reference ?? '',
           messageBodiesByEntry[e.id] ?? '',
-        ].join(' ').toLowerCase();
+        ].join(' '));
         if (!filter.terms.every(haystack.contains)) continue;
       }
       matches.add(e);

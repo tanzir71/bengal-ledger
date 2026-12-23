@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'package:bengal_ledger/app/format.dart';
 import 'package:bengal_ledger/app/ledger_store.dart';
 import 'package:bengal_ledger/app/strings.dart';
 import 'package:bengal_ledger/app/theme.dart';
@@ -19,6 +20,7 @@ import 'package:bengal_ledger/screens/reports_screen.dart';
 import 'package:bengal_ledger/screens/search_screen.dart';
 import 'package:bengal_ledger/screens/statement_screen.dart';
 import 'package:bengal_ledger/widgets/ledger_chart.dart';
+import 'package:bengal_ledger/widgets/parts.dart';
 
 /// An amount as Bangladesh writes it: 1,03,200.00.
 String _plain(int minor) {
@@ -327,6 +329,116 @@ void main() {
         accountsById: accountsById,
       );
       expect(under50.matches.every((e) => e.amountMinor < 5000), isTrue);
+
+      await store.disposeStore();
+    });
+
+    test('Search reads the same phrases in Bangla, and searchPathaoOver300 still matches demo expect', () async {
+      final loaded = await _loadDemo();
+      final store = loaded.store;
+      final expectMap = loaded.demo['expect'] as Map<String, dynamic>;
+      final expSearch = expectMap['searchPathaoOver300'] as Map<String, dynamic>;
+      final accountsById = {
+        for (final a in _toAccountInfos(store)) a.id: a,
+      };
+      final entries = _toEntryRecords(store);
+      SearchResult run(String query) => SearchEngine.execute(
+            query: query,
+            entries: entries,
+            accountsById: accountsById,
+          );
+      List<int> ids(SearchResult r) => [for (final e in r.matches) e.id];
+
+      // "pathao over 300", as the chip writes it in Bangla and as people do.
+      for (final query in [
+        'pathao ৩০০-এর বেশি',
+        'pathao ৩০০ এর বেশি',
+        'pathao ৩০০ টাকার বেশি',
+        'pathao 300-এর বেশি',
+      ]) {
+        final r = run(query);
+        expect(r.filter.terms, ['pathao'], reason: query);
+        expect(r.filter.overMinor, 30000, reason: query);
+        expect(r.count, expSearch['count'], reason: query);
+        expect(r.totalMinor, expSearch['totalMinor'], reason: query);
+        expect(r.averageMinor, expSearch['averageMinor'], reason: query);
+      }
+
+      // "under 50".
+      final under = run('৫০-এর কম');
+      expect(under.filter.underMinor, 5000);
+      expect(under.filter.terms, isEmpty);
+      expect(ids(under), ids(run('under 50')));
+
+      // "in november", in the two ways the app itself writes it.
+      final november = run('in november');
+      expect(november.count, greaterThan(0));
+      for (final query in ['নভেম্বর মাসে', 'নভেম্বরে']) {
+        final r = run(query);
+        expect(r.filter.month, 11, reason: query);
+        expect(r.filter.terms, isEmpty, reason: query);
+        expect(ids(r), ids(november), reason: query);
+      }
+      for (var month = 1; month <= 12; month++) {
+        final name = LedgerFormat.monthFull(month, bangla: true);
+        expect(SearchEngine.parseQuery('$name মাসে').month, month, reason: name);
+        final inMonth = LedgerFormat.monthIn(month, bangla: true);
+        expect(SearchEngine.parseQuery(inMonth).month, month, reason: inMonth);
+      }
+      // The name of a month alone is a word to look for, as in English.
+      expect(SearchEngine.parseQuery('november').month, isNull);
+      expect(SearchEngine.parseQuery('নভেম্বর').month, isNull);
+      expect(SearchEngine.parseQuery('নভেম্বর').terms, ['নভেম্বর']);
+
+      // "cash" and "moved", by the app's own Bangla words for them.
+      const bangla = AppStrings('bn');
+      final cash = run('cash');
+      expect(cash.count, greaterThan(0));
+      expect(ids(run(bangla.t('cash_name'))), ids(cash));
+      expect(ids(run('নগদ')), ids(cash));
+      final moved = run('moved');
+      expect(moved.count, greaterThan(0));
+      expect(ids(run(bangla.t('kind_move'))), ids(moved));
+      expect(ids(run(bangla.t('kind_spend'))), ids(run('spent')));
+      expect(ids(run(bangla.t('kind_income'))), ids(run('got')));
+
+      // What was understood is written back as a search that reads the
+      // same, in either language.
+      const all = SearchFilter(
+        terms: ['pathao'],
+        overMinor: 30000,
+        underMinor: 90000,
+        month: 11,
+        kind: 'move',
+        cashOnly: true,
+      );
+      for (final bn in [false, true]) {
+        final again = SearchEngine.parseQuery(all.toQuery(bangla: bn));
+        expect(again.terms, all.terms, reason: 'bangla $bn');
+        expect(again.overMinor, all.overMinor, reason: 'bangla $bn');
+        expect(again.underMinor, all.underMinor, reason: 'bangla $bn');
+        expect(again.month, all.month, reason: 'bangla $bn');
+        expect(again.kind, all.kind, reason: 'bangla $bn');
+        expect(again.cashOnly, all.cashOnly, reason: 'bangla $bn');
+      }
+      for (final kind in ['spend', 'income']) {
+        expect(
+          SearchEngine.parseQuery(SearchFilter(kind: kind).toQuery(bangla: true))
+              .kind,
+          kind,
+        );
+      }
+      // Written back in Bangla there is no English word in it.
+      expect(
+        const SearchFilter(
+          overMinor: 30000,
+          underMinor: 90000,
+          month: 11,
+          kind: 'move',
+          cashOnly: true,
+        ).toQuery(bangla: true),
+        isNot(matches(RegExp('[A-Za-z]'))),
+      );
 
       await store.disposeStore();
     });
@@ -1132,6 +1244,74 @@ void main() {
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/23_cash_flow_dark.png'),
+      );
+
+      await tester.runAsync(() => store.disposeStore());
+    });
+
+    testWidgets(
+        'Screen 15 in Bangla: Bangla words are read, the chips are Bangla, and a chip taken out leaves a Bangla search',
+        (tester) async {
+      tester.view.physicalSize = const Size(412, 892);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final loaded = await tester.runAsync(_loadDemo);
+      final store = loaded!.store;
+      final found = (loaded.demo['expect']
+          as Map<String, dynamic>)['searchPathaoOver300'] as Map<String, dynamic>;
+      await tester.runAsync(() => store.setLanguage('bn'));
+      const s = AppStrings('bn');
+
+      await tester.pumpWidget(MaterialApp(
+        theme: LedgerTheme.light(),
+        home: SearchScreen(store: store, initialQuery: 'pathao ৩০০-এর বেশি'),
+      ));
+      await tester.pumpAndSettle();
+      // The two chips of what it understood, and the fixture's count.
+      // "Pathao" is also the name on some of the rows found.
+      final pathaoChip = find.widgetWithText(LedgerChip, 'Pathao');
+      final overChip = find.widgetWithText(LedgerChip, '৩০০-এর বেশি');
+      expect(pathaoChip, findsOneWidget);
+      expect(overChip, findsOneWidget);
+      expect(find.text(s.t('search_any_time')), findsOneWidget);
+      expect(found['count'], 6);
+      expect(
+        find.text(s.format('search_payments_many', {'count': s.number(6)})),
+        findsOneWidget,
+      );
+      // The hint gives its example in Bangla words.
+      expect(s.t('search_hint'), contains('৩০০-এর বেশি'));
+      expect(s.t('search_hint'), isNot(contains('over')));
+
+      // "Pathao" taken out: the search that is left is written in Bangla.
+      await tester.tap(pathaoChip);
+      await tester.pumpAndSettle();
+      final field = tester.widget<EditableText>(find.byType(EditableText));
+      expect(field.controller.text, '৩০০-এর বেশি');
+      expect(pathaoChip, findsNothing);
+      expect(overChip, findsOneWidget);
+
+      // A month and a kind, typed in Bangla, show as the app's own chips.
+      await tester.enterText(find.byType(EditableText), 'নভেম্বরে খরচ');
+      await tester.pumpAndSettle();
+      final spentChip = find.widgetWithText(LedgerChip, s.t('kind_spend'));
+      expect(spentChip, findsOneWidget);
+      expect(
+        find.widgetWithText(
+          LedgerChip,
+          s.format('search_in_month', {
+            'month': LedgerFormat.monthFull(11, bangla: true),
+          }),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(spentChip);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+        'নভেম্বর মাসে',
       );
 
       await tester.runAsync(() => store.disposeStore());

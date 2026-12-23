@@ -1,10 +1,14 @@
 import 'dart:io';
 import 'package:sqflite/sqflite.dart';
+import '../ledger/pairing.dart';
+import '../parsing/message_reader.dart';
+import '../parsing/models.dart';
+import '../parsing/packs/packs.dart';
 import 'fingerprint.dart';
 import 'models.dart';
 import 'schema.dart';
 
-/// Optional parser hook injected once M2's message reader is available.
+/// What the new reader makes of one row of a version 1 ledger.
 class V1ParsedHint {
   final String kind;
   final int amountMinor;
@@ -15,10 +19,26 @@ class V1ParsedHint {
   final String? accountMask;
   final String? accountName;
   final String? accountType;
+  final String accountPurse;
+  final int balanceStepMinor;
   final String? party;
   final String? reference;
   final String? layout;
-  final bool needsReview;
+  final String? category;
+
+  /// The reader is sure of all of it, through a layout that is tested, and
+  /// the kind is one the table "Where the new rules differ" in `04` names.
+  /// Only then may the update change what version 1 made of the row.
+  final bool understood;
+
+  /// Which way the money went, and whether the far side is cash.
+  final bool inflow;
+  final bool toCash;
+  final bool fromCash;
+
+  /// Money a bank says left the account, without saying what for. It may be
+  /// the other side of a move into another account of the user's.
+  final bool unsureTransferOut;
 
   const V1ParsedHint({
     required this.kind,
@@ -30,10 +50,17 @@ class V1ParsedHint {
     this.accountMask,
     this.accountName,
     this.accountType,
+    this.accountPurse = Purse.personal,
+    this.balanceStepMinor = 1,
     this.party,
     this.reference,
     this.layout,
-    this.needsReview = false,
+    this.category,
+    this.understood = true,
+    this.inflow = false,
+    this.toCash = false,
+    this.fromCash = false,
+    this.unsureTransferOut = false,
   });
 }
 
@@ -44,34 +71,156 @@ typedef V1MessageParser = V1ParsedHint? Function({
   required String fallbackCurrency,
 });
 
-/// Backs up a file-backed v4 database before sqflite runs onUpgrade.
-/// Returns the backup path if a backup was made, or null if not needed.
-Future<String?> backupV4DatabaseIfNeeded(String dbPath) async {
+/// A message kept from version 1 whose inbox message has not been seen
+/// since. Version 1 kept the time to the second, so the fingerprint `03`
+/// gives cannot be worked out until the inbox shows the message again.
+const String kV1FingerprintMark = 'v1:';
+
+/// The kinds the update may give a row, each a line of the table in `04`.
+const Set<String> _kindsTheUpdateMayGive = {
+  EntryKind.income,
+  EntryKind.spend,
+  EntryKind.refund,
+  EntryKind.move,
+  EntryKind.saving,
+};
+
+bool _layoutIsTested(String? layoutId) {
+  if (layoutId == null || layoutId.isEmpty) return false;
+  if (layoutId.startsWith('taught:')) return false;
+  final cut = layoutId.indexOf('_');
+  if (cut <= 0) return false;
+  final packId = layoutId.substring(0, cut);
+  for (final pack in PackRegistry.all) {
+    if (pack.id == packId) return pack.trust == PackTrust.tested;
+  }
+  return false;
+}
+
+/// The pack whose currency is [currency], or null.
+CountryPack? _packOfCurrency(String currency) {
+  final code = currency.trim().toUpperCase();
+  for (final pack in PackRegistry.all) {
+    if (pack.currency == code) return pack;
+  }
+  return null;
+}
+
+/// The country a version 1 ledger was set to. Version 1 kept it as
+/// "Kenya (KES)". A ledger that never chose one was Bangladesh's.
+CountryPack packOfVersion1Country(String? selectedCountry) {
+  final value = (selectedCountry ?? '').trim();
+  final code = RegExp(r'\(([A-Za-z]{3})\)').firstMatch(value)?.group(1);
+  if (code != null) {
+    final byCode = _packOfCurrency(code);
+    if (byCode != null) return byCode;
+  }
+  final name = value.replaceAll(RegExp(r'\s*\(.*$'), '').toLowerCase();
+  for (final pack in PackRegistry.all) {
+    if (name.isNotEmpty && pack.country.toLowerCase() == name) return pack;
+  }
+  return PackRegistry.bangladesh;
+}
+
+/// The new reader, as the update of a version 1 ledger uses it on a row.
+/// A row is read with the pack of its own currency.
+V1MessageParser v1RowReader({
+  required CountryPack pack,
+  Set<String> customSendersLower = const {},
+}) {
+  final readers = <String, MessageReader>{};
+  MessageReader readerFor(String currency) =>
+      readers.putIfAbsent(currency.toUpperCase(), () {
+        final own = _packOfCurrency(currency) ?? pack;
+        return MessageReader(primaryPack: own, activePacks: [own]);
+      });
+
+  return ({
+    required String sender,
+    required String body,
+    required int receivedAtMs,
+    required String fallbackCurrency,
+  }) {
+    final reader = readerFor(fallbackCurrency);
+    final rd = reader.read(
+      sender: sender,
+      body: body,
+      receivedAtMs: receivedAtMs,
+      customSendersLower: customSendersLower,
+    );
+    if (rd.result != ParseResult.money && rd.result != ParseResult.unsure) {
+      return null;
+    }
+    if (rd.amountMinor == null || rd.provider == null) return null;
+
+    final sure = rd.result == ParseResult.money &&
+        rd.ask == null &&
+        rd.kind != null &&
+        rd.direction != null &&
+        _kindsTheUpdateMayGive.contains(rd.kind) &&
+        rd.secondaryAccountName == null &&
+        rd.toProvider == null &&
+        rd.fromProvider == null &&
+        _layoutIsTested(rd.layoutId);
+    final provider = rd.provider!;
+    return V1ParsedHint(
+      kind: rd.kind ?? EntryKind.spend,
+      amountMinor: rd.amountMinor!,
+      feeMinor: rd.feeMinor,
+      currency: rd.currency,
+      statedBalanceMinor: rd.balanceMinor,
+      provider: provider,
+      // The same account the inbox would give this message.
+      accountMask: rd.subAccountName ?? rd.accountMask ?? provider,
+      accountName: rd.subAccountName ?? rd.accountName ?? provider,
+      accountType: rd.accountType,
+      accountPurse: rd.subAccountPurse ?? Purse.personal,
+      balanceStepMinor: rd.balanceStepMinor,
+      party: rd.party,
+      reference: rd.reference,
+      layout: rd.layoutId,
+      category: rd.categoryHint ??
+          (rd.party != null
+              ? reader.primaryPack.categoryForParty(rd.party!)
+              : null),
+      understood: sure,
+      inflow: rd.direction == FlowDirection.inflow,
+      toCash: rd.isToCash,
+      fromCash: rd.isFromCash,
+      unsureTransferOut: rd.result == ParseResult.unsure &&
+          rd.direction == FlowDirection.outflow &&
+          rd.ask == AskReason.whatFor,
+    );
+  };
+}
+
+/// The schema version written in the file at [dbPath], or null where
+/// there is no file to read it from.
+Future<int?> storedSchemaVersion(String dbPath) async {
   if (dbPath == inMemoryDatabasePath) return null;
   final file = File(dbPath);
-  if (!file.existsSync() || file.lengthSync() == 0) return null;
+  if (!file.existsSync() || file.lengthSync() < 64) return null;
 
   // Peek SQLite user_version header (big-endian int32 at offset 60).
   final raf = await file.open();
-  int userVersion = 0;
   try {
-    if (file.lengthSync() >= 64) {
-      await raf.setPosition(60);
-      final bytes = await raf.read(4);
-      if (bytes.length == 4) {
-        userVersion = (bytes[0] << 24) |
-            (bytes[1] << 16) |
-            (bytes[2] << 8) |
-            bytes[3];
-      }
-    }
+    await raf.setPosition(60);
+    final bytes = await raf.read(4);
+    if (bytes.length != 4) return null;
+    return (bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3];
   } finally {
     await raf.close();
   }
+}
 
-  if (userVersion >= kLedgerSchemaVersion) {
+/// Backs up a file-backed v4 database before sqflite runs onUpgrade.
+/// Returns the backup path if a backup was made, or null if not needed.
+Future<String?> backupV4DatabaseIfNeeded(String dbPath) async {
+  final userVersion = await storedSchemaVersion(dbPath);
+  if (userVersion == null || userVersion >= kLedgerSchemaVersion) {
     return null;
   }
+  final file = File(dbPath);
 
   final sep = Platform.pathSeparator;
   final lastSep = dbPath.lastIndexOf(sep);
@@ -85,6 +234,9 @@ Future<String?> backupV4DatabaseIfNeeded(String dbPath) async {
 }
 
 /// Runs inside sqflite's onUpgrade transaction (oldVersion < 5 -> 5).
+///
+/// With no [parser] the rows are read by the new reader, in the pack of the
+/// country the old ledger was set to.
 Future<void> migrateV4ToV5(
   DatabaseExecutor txn, {
   V1MessageParser? parser,
@@ -101,20 +253,25 @@ Future<void> migrateV4ToV5(
   await createSchemaV5(txn);
 
   final nowMs = DateTime.now().millisecondsSinceEpoch;
-  String defaultCurrency = 'BDT';
+  String? selectedCountry;
+  final keptSettings = <String>{};
   if (existingTables.contains('settings')) {
-    final settingRows = await txn.query(
-      'settings',
-      where: 'key = ?',
-      whereArgs: ['selected_country'],
-    );
-    if (settingRows.isNotEmpty) {
-      final val = (settingRows.first['value'] as String?) ?? '';
-      final codeMatch = RegExp(r'\(([A-Z]{3})\)').firstMatch(val);
-      if (codeMatch != null) {
-        defaultCurrency = codeMatch.group(1)!;
-      }
+    for (final row in await txn.query('settings')) {
+      final key = row['key'] as String?;
+      if (key == null) continue;
+      keptSettings.add(key);
+      if (key == 'selected_country') selectedCountry = row['value'] as String?;
     }
+  }
+  final pack = packOfVersion1Country(selectedCountry);
+  final defaultCurrency = pack.currency;
+
+  // The app opens in the country the old ledger was kept for.
+  if (!keptSettings.contains('primary_pack')) {
+    await _putSetting(txn, 'primary_pack', pack.id);
+  }
+  if (!keptSettings.contains('active_packs')) {
+    await _putSetting(txn, 'active_packs', pack.id);
   }
 
   // Ensure default cash account.
@@ -129,11 +286,13 @@ Future<void> migrateV4ToV5(
   );
 
   // 5. Migrate custom_senders -> accounts in state 'asked'.
+  final customSendersLower = <String>{};
   if (existingTables.contains('custom_senders')) {
     final senders = await txn.query('custom_senders');
     for (final row in senders) {
       final senderName = (row['sender_name'] as String?)?.trim();
       if (senderName == null || senderName.isEmpty) continue;
+      customSendersLower.add(senderName.toLowerCase());
       await _ensureAccount(
         txn,
         provider: senderName,
@@ -146,12 +305,22 @@ Future<void> migrateV4ToV5(
     }
   }
 
-  int movedCount = 0;
-  int refundCount = 0;
+  final read = parser ??
+      v1RowReader(pack: pack, customSendersLower: customSendersLower);
 
-  // 1-4, 7. Migrate v4 transactions.
+  // What the update changed, for the line shown once afterwards.
+  final movedIds = <int>{};
+  final refundIds = <int>{};
+  final turnedIds = <int>{};
+  // Sides of a move that may still find their other side.
+  final sides = <TransferCandidate>[];
+
+  // 1-4, 7. Migrate v4 transactions, in the order the money moved.
   if (existingTables.contains('transactions')) {
-    final rows = await txn.query('transactions', orderBy: 'id ASC');
+    final rows = await txn.query(
+      'transactions',
+      orderBy: 'date ASC, time ASC, id ASC',
+    );
     for (final row in rows) {
       final rawDate = (row['date'] as String?) ?? '';
       final rawTime = (row['time'] as String?) ?? '00:00:00';
@@ -180,78 +349,59 @@ Future<void> migrateV4ToV5(
             ? fromSender
             : (fromAccount != null && fromAccount.isNotEmpty ? fromAccount : 'unknown');
 
-        final hint = parser?.call(
+        final hint = read(
           sender: senderKey,
           body: body,
           receivedAtMs: occurredAt,
           fallbackCurrency: rowCurrency,
         );
 
-        int accountId;
-        String kind = defaultKind;
-        int amountMinor = oldAmountMinor;
-        int feeMinor = 0;
-        String entrySource = EntrySource.old;
-        String msgState = MessageState.booked;
-        String? party = (vendor != null && vendor.isNotEmpty) ? vendor : fromSender;
-        String? reference;
-        String? layout;
-        int? statedBalanceMinor;
-
-        if (hint != null) {
+        final int accountId;
+        var purse = Purse.personal;
+        if (hint != null && hint.provider != null) {
+          final provider = hint.provider!;
           accountId = await _ensureAccount(
             txn,
-            provider: hint.provider ?? senderKey,
-            mask: hint.accountMask ?? (fromAccount?.isNotEmpty == true ? fromAccount! : senderKey),
-            name: hint.accountName ?? (fromAccount?.isNotEmpty == true ? fromAccount! : senderKey),
+            provider: provider,
+            mask: hint.accountMask ?? provider,
+            name: hint.accountName ?? provider,
             type: hint.accountType ?? AccountType.bank,
             currency: hint.currency ?? rowCurrency,
             state: AccountState.active,
+            purse: hint.accountPurse,
+            balanceStepMinor: hint.balanceStepMinor,
           );
-          feeMinor = hint.feeMinor;
-          reference = hint.reference;
-          layout = hint.layout;
-          statedBalanceMinor = hint.statedBalanceMinor;
-
-          // Rule 4: User's changed vendor_or_website wins over parser party.
-          party = (vendor != null && vendor.isNotEmpty)
-              ? vendor
-              : (hint.party ?? fromSender);
-
-          // Rule 7: Trust v1 amount if parser disagrees; send to Review.
-          if (hint.amountMinor != oldAmountMinor) {
-            amountMinor = oldAmountMinor;
-            msgState = MessageState.review;
-            entrySource = EntrySource.old;
-          } else {
-            amountMinor = hint.amountMinor;
-            kind = hint.kind;
-            entrySource = EntrySource.sms;
-            msgState = hint.needsReview ? MessageState.review : MessageState.booked;
-            if (kind == EntryKind.move && defaultKind != EntryKind.move) {
-              movedCount++;
-            } else if (kind == EntryKind.refund && defaultKind != EntryKind.refund) {
-              refundCount++;
-            }
-          }
+          purse = hint.accountPurse;
         } else {
+          final mask =
+              (fromAccount != null && fromAccount.isNotEmpty) ? fromAccount : senderKey;
           accountId = await _ensureAccount(
             txn,
             provider: senderKey,
-            mask: (fromAccount != null && fromAccount.isNotEmpty) ? fromAccount : senderKey,
-            name: (fromAccount != null && fromAccount.isNotEmpty) ? fromAccount : senderKey,
+            mask: mask,
+            name: mask,
             type: AccountType.bank,
             currency: rowCurrency,
             state: AccountState.active,
           );
         }
 
+        // Rule 7: version 1's amount is trusted. Where the new reader finds
+        // another, the old one stays and the message waits in Review.
+        final amountAgrees = hint != null && hint.amountMinor == oldAmountMinor;
+        final understood = amountAgrees && hint.understood;
+        // A deleted row is not asked about.
+        final msgState = hint != null && !amountAgrees && !isDeleted
+            ? MessageState.review
+            : MessageState.booked;
+
         // Fingerprint with collision suffix if legacy table had duplicate identical SMS rows.
-        String fp = inboxFingerprint(
-          sender: senderKey,
-          receivedAtMs: occurredAt,
-          body: body,
-        );
+        String fp = kV1FingerprintMark +
+            inboxFingerprint(
+              sender: senderKey,
+              receivedAtMs: occurredAt,
+              body: body,
+            );
         final existingMsg = await txn.query(
           'messages',
           columns: ['id'],
@@ -259,11 +409,12 @@ Future<void> migrateV4ToV5(
           whereArgs: [fp],
         );
         if (existingMsg.isNotEmpty) {
-          fp = inboxFingerprint(
-            sender: '$senderKey#${row['id']}',
-            receivedAtMs: occurredAt,
-            body: body,
-          );
+          fp = kV1FingerprintMark +
+              inboxFingerprint(
+                sender: '$senderKey#${row['id']}',
+                receivedAtMs: occurredAt,
+                body: body,
+              );
         }
 
         final messageId = await txn.insert('messages', {
@@ -273,23 +424,100 @@ Future<void> migrateV4ToV5(
           'received_at': occurredAt,
           'state': msgState,
           'origin': MessageOrigin.inbox,
-          'layout': layout,
-          'stated_balance_minor': statedBalanceMinor,
+          'layout': hint?.layout,
+          // A balance is kept only beside an amount both readers agree on.
+          'stated_balance_minor': amountAgrees ? hint.statedBalanceMinor : null,
           'account_id': accountId,
         });
 
+        // Rule 4: what the user changed on the row wins.
+        final party = (vendor != null && vendor.isNotEmpty)
+            ? vendor
+            : (understood ? (hint.party ?? fromSender) : fromSender);
+
+        // The other side of a move that is already in the ledger: the two
+        // rows are one entry, as the inbox would have made them.
+        final isMoveSide = understood &&
+            hint.kind == EntryKind.move &&
+            !hint.toCash &&
+            !hint.fromCash;
+        final isUnsureOut = amountAgrees && !understood && hint.unsureTransferOut;
+        if (!isDeleted && (isMoveSide || isUnsureOut)) {
+          final isOutflow = isUnsureOut || !hint.inflow;
+          final pair = findTransferPair(
+            incoming: TransferCandidate(
+              id: -1,
+              accountId: accountId,
+              currency: rowCurrency,
+              kind: isMoveSide ? EntryKind.move : EntryKind.spend,
+              isOutflow: isOutflow,
+              isUnsureBankTransfer: isUnsureOut,
+              amountMinor: oldAmountMinor,
+              feeMinor: hint.feeMinor,
+              occurredAtMs: occurredAt,
+            ),
+            existing: sides,
+          );
+          final other = pair.candidate;
+          if (pair.decision == PairDecision.autoJoin && other != null) {
+            final fee = hint.feeMinor > other.feeMinor ? hint.feeMinor : other.feeMinor;
+            await txn.update(
+              'entries',
+              {
+                'kind': EntryKind.move,
+                'account_id': isOutflow ? accountId : other.accountId,
+                'to_account_id': isOutflow ? other.accountId : accountId,
+                'fee_minor': fee,
+                'source': EntrySource.sms,
+                'updated_at': nowMs,
+              },
+              where: 'id = ?',
+              whereArgs: [other.id],
+            );
+            await txn.insert('entry_messages', {
+              'entry_id': other.id,
+              'message_id': messageId,
+            });
+            sides.removeWhere((c) => c.id == other.id);
+            movedIds.add(other.id);
+            continue;
+          }
+        }
+
+        var kind = defaultKind;
+        int? fromId = accountId;
+        int? toId;
+        var feeMinor = 0;
+        if (understood) {
+          kind = hint.kind;
+          feeMinor = hint.feeMinor;
+          if (hint.toCash) {
+            toId = cashAccountId;
+          } else if (hint.fromCash) {
+            fromId = cashAccountId;
+            toId = accountId;
+          } else if (kind == EntryKind.move && hint.inflow) {
+            // Money in from the user's own account elsewhere, whose other
+            // side is not in the ledger. The account is where it arrived.
+            fromId = null;
+            toId = accountId;
+          }
+        }
+
         final entryId = await txn.insert('entries', {
           'kind': kind,
-          'amount_minor': amountMinor,
+          'amount_minor': oldAmountMinor,
           'fee_minor': feeMinor,
           'currency': rowCurrency,
-          'account_id': accountId,
+          'account_id': fromId,
+          'to_account_id': toId,
           'party': party,
+          'category': understood ? hint.category : null,
           'occurred_at': occurredAt,
-          'reference': reference,
+          'reference': understood ? hint.reference : null,
           'note': notes,
-          'source': entrySource,
-          'purse': Purse.personal,
+          'source': understood ? EntrySource.sms : EntrySource.old,
+          'purse': purse,
           'deleted_at': deletedAt,
           'created_at': occurredAt,
           'updated_at': nowMs,
@@ -299,6 +527,31 @@ Future<void> migrateV4ToV5(
           'entry_id': entryId,
           'message_id': messageId,
         });
+
+        if (!isDeleted) {
+          if (understood && kind != defaultKind) {
+            if (kind == EntryKind.move || kind == EntryKind.saving) {
+              movedIds.add(entryId);
+            } else if (kind == EntryKind.refund) {
+              refundIds.add(entryId);
+            } else {
+              turnedIds.add(entryId);
+            }
+          }
+          if (isMoveSide || isUnsureOut) {
+            sides.add(TransferCandidate(
+              id: entryId,
+              accountId: accountId,
+              currency: rowCurrency,
+              kind: isMoveSide ? EntryKind.move : EntryKind.spend,
+              isOutflow: isUnsureOut || !hint.inflow,
+              isUnsureBankTransfer: isUnsureOut,
+              amountMinor: oldAmountMinor,
+              feeMinor: feeMinor,
+              occurredAtMs: occurredAt,
+            ));
+          }
+        }
       } else {
         // Rule 2: Rows without a body (erased by fault 1) and manual_cod rows.
         final isHand = oldSource == 'manual_cod';
@@ -307,7 +560,7 @@ Future<void> migrateV4ToV5(
             ? vendor
             : (fromSender != null && fromSender.isNotEmpty ? fromSender : null);
 
-        await txn.insert('entries', {
+        final entryId = await txn.insert('entries', {
           'kind': defaultKind,
           'amount_minor': oldAmountMinor,
           'fee_minor': 0,
@@ -322,6 +575,28 @@ Future<void> migrateV4ToV5(
           'created_at': occurredAt,
           'updated_at': nowMs,
         });
+
+        // Rule 6: a row that came from an SMS and lost its body keeps who
+        // sent it and when, so that the inbox message finds it again.
+        if (!isHand && fromSender != null && fromSender.isNotEmpty) {
+          final messageId = await txn.insert('messages', {
+            'fingerprint': kV1FingerprintMark +
+                inboxFingerprint(
+                  sender: '$fromSender#${row['id']}',
+                  receivedAtMs: occurredAt,
+                  body: '',
+                ),
+            'sender': fromSender,
+            'body': '',
+            'received_at': occurredAt,
+            'state': MessageState.booked,
+            'origin': MessageOrigin.inbox,
+          });
+          await txn.insert('entry_messages', {
+            'entry_id': entryId,
+            'message_id': messageId,
+          });
+        }
       }
     }
   }
@@ -343,8 +618,14 @@ Future<void> migrateV4ToV5(
   if (backupPath != null) {
     await _putSetting(txn, 'v4_backup_path', backupPath);
   }
-  await _putSetting(txn, 'v4_reclassified_moves', movedCount.toString());
-  await _putSetting(txn, 'v4_reclassified_refunds', refundCount.toString());
+  await _putSetting(txn, 'v4_reclassified_moves', movedIds.length.toString());
+  await _putSetting(txn, 'v4_reclassified_refunds', refundIds.length.toString());
+  await _putSetting(txn, 'v4_reclassified_direction', turnedIds.length.toString());
+  await _putSetting(
+    txn,
+    'v4_reclassified_ids',
+    ([...movedIds, ...refundIds, ...turnedIds]..sort()).join(','),
+  );
 }
 
 Future<int> _ensureAccount(
@@ -355,6 +636,8 @@ Future<int> _ensureAccount(
   required String type,
   required String currency,
   required String state,
+  String purse = Purse.personal,
+  int balanceStepMinor = 1,
 }) async {
   final existing = await txn.query(
     'accounts',
@@ -365,6 +648,53 @@ Future<int> _ensureAccount(
   if (existing.isNotEmpty) {
     return existing.first['id'] as int;
   }
+
+  final lowerProvider = provider.toLowerCase();
+  final lowerMask = mask.toLowerCase();
+  final lowerName = name.toLowerCase();
+  if (lowerMask == lowerName && lowerMask != lowerProvider) {
+    // An account known by its name alone, such as a sub-account: the one
+    // of that name, or a new one. Never its provider's main account.
+    final named = await txn.query(
+      'accounts',
+      columns: ['id'],
+      where: 'LOWER(name) = ? AND type != ?',
+      whereArgs: [lowerName, AccountType.cash],
+      orderBy: 'id ASC',
+      limit: 1,
+    );
+    if (named.isNotEmpty) return named.first['id'] as int;
+  }
+
+  // As the inbox does it: an account of the same provider that has no
+  // number of its own yet is the same account. Once it has a number, a
+  // message that prints another number is another account there.
+  final printsNumber = lowerMask != lowerProvider;
+  final sameProvider = lowerMask == lowerName && lowerMask != lowerProvider
+      ? const <Map<String, Object?>>[]
+      : await txn.query(
+          'accounts',
+          where: 'LOWER(provider) = ? AND type != ?',
+          whereArgs: [lowerProvider, AccountType.cash],
+          orderBy: 'id ASC',
+        );
+  for (final row in sameProvider) {
+    final rowMask = (row['mask'] as String).toLowerCase();
+    final noNumberYet = rowMask == (row['provider'] as String).toLowerCase() ||
+        rowMask == (row['name'] as String).toLowerCase();
+    if (!printsNumber) return row['id'] as int;
+    if (noNumberYet && row['state'] != AccountState.asked) {
+      // Keep the number the bank prints for it.
+      await txn.update(
+        'accounts',
+        {'mask': mask, 'name': name, 'type': type},
+        where: 'id = ?',
+        whereArgs: [row['id']],
+      );
+      return row['id'] as int;
+    }
+  }
+
   return await txn.insert('accounts', {
     'provider': provider,
     'mask': mask,
@@ -374,8 +704,8 @@ Future<int> _ensureAccount(
     'state': state,
     'opening_minor': 0,
     'sort': type == AccountType.cash ? 100 : 0,
-    'purse': Purse.personal,
-    'balance_step_minor': 1,
+    'purse': purse,
+    'balance_step_minor': balanceStepMinor,
   });
 }
 

@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
-"""Builds docs/index.html, docs/bn.html, subsetted WOFF2 fonts, and WebP screenshots.
+"""Builds docs/index.html and docs/bn.html, the cut-down WOFF2 fonts and the
+WebP phone pictures.
 
-No external network requests are ever generated into docs/.
-Set RELEASED = True only once the signed GitHub release asset returns HTTP 200.
-Set PLAY_URL only once the Google Play listing is live.
+The page follows handover/07-landing-page.md and the two pictures in
+handover/landing/: their words, their order and their layout. The figures of
+the bar come from handover/data/demo-month.json, and the providers of each
+country from handover/data/markets.json, so the page cannot drift from them.
+
+Nothing in docs/ asks anyone else's server for anything.
+Set RELEASED to True only once the release file answers 200 without a sign-in.
+Set PLAY_URL only once the Google Play listing is live. Only the owner does.
 """
 
+import json
 from pathlib import Path
 import shutil
 from PIL import Image
@@ -26,7 +33,10 @@ APK_SIZE = "54 MB"
 APK_URL = "https://github.com/tanzir71/bengal-ledger/releases/latest/download/bengal-ledger.apk"
 REPO_URL = "https://github.com/tanzir71/bengal-ledger"
 AUTHOR_URL = "https://tanziro.com"
-PART_TWO = True
+
+# The five phone pictures: the app's own screens at two pixels to one, drawn
+# and compared by test/m9_bangla_dark_release_test.dart.
+PICTURES = ("home", "cash-flow-dark", "cash-flow", "spending", "trend")
 
 
 def build_fonts() -> None:
@@ -48,546 +58,657 @@ def build_fonts() -> None:
 
 def build_images() -> None:
     IMG_OUT.mkdir(parents=True, exist_ok=True)
-    mapping = {
-        "home.webp": "04_home.png",
-        "cash-flow-dark.webp": "23_cash_flow_dark.png",
-        "cash-flow.webp": "14_cash_flow.png",
-        "spending.webp": "20_spending.png",
-        "trend.webp": "21_trend.png",
-    }
-    for out_name, golden_name in mapping.items():
-        src = ROOT / "test" / "goldens" / golden_name
-        dst = IMG_OUT / out_name
+    for name in PICTURES:
+        src = ROOT / "test" / "goldens" / "landing" / f"{name}.png"
         with Image.open(src) as im:
-            im.save(dst, format="WEBP", quality=86, method=6)
+            # A flat screen is smaller without loss than with it.
+            im.save(IMG_OUT / f"{name}.webp", format="WEBP", lossless=True, method=6)
+
+
+# ---------------------------------------------------------------------------
+# Figures
+
+_BN_DIGITS = str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")
+
+
+def lakh(minor: int) -> str:
+    """An amount as Bangladesh writes it: 62,196.00."""
+    whole, frac = divmod(abs(minor), 100)
+    digits = str(whole)
+    if len(digits) > 3:
+        head, tail = digits[:-3], digits[-3:]
+        parts = []
+        while len(head) > 2:
+            parts.insert(0, head[-2:])
+            head = head[:-2]
+        if head:
+            parts.insert(0, head)
+        digits = ",".join(parts) + "," + tail
+    return f"{digits}.{frac:02d}"
+
+
+def debit_split() -> dict:
+    """The December debit messages of the demo month, from the fixture."""
+    data = json.loads((ROOT / "handover" / "data" / "demo-month.json").read_text(encoding="utf-8"))
+    d = data["expect"]["debitMessages"]
+    total = d["totalMinor"]
+    parts = [d["spentMinor"], d["movedMinor"], d["savedMinor"], d["lentMinor"]]
+    return {
+        "total": total,
+        "parts": parts,
+        "share": [round(p * 100 / total, 2) for p in parts],
+        "rel": [round(p * 100 / max(parts), 2) for p in parts],
+    }
+
+
+def markets() -> list:
+    data = json.loads((ROOT / "handover" / "data" / "markets.json").read_text(encoding="utf-8"))
+    return data["markets"]
+
+
+# ---------------------------------------------------------------------------
+# Words. English is the words of the pictures in handover/landing/, with the
+# changes handover/07 lists for part two. Bangla says the same, in the tone of
+# screen 18, with the app's own words for its own things.
+
+# The order of the eight senders in the pictures, in two columns of four.
+BD_SENDERS = ["bKash", "Nagad", "Pathao Pay", "DBBL", "EBL", "City Bank and AMEX", "Al-Arafah", "Midland"]
+# The app's own Bangla names for them (lib/parsing/packs/bd/bd_pack.dart).
+BD_SENDERS_BN = {
+    "bKash": "বিকাশ",
+    "Nagad": "নগদ",
+    "Pathao Pay": "পাঠাও পে",
+    "DBBL": "ডিবিবিএল",
+    "EBL": "ইবিএল",
+    "City Bank and AMEX": "সিটি ব্যাংক ও অ্যামেক্স",
+    "Al-Arafah": "আল-আরাফাহ",
+    "Midland": "মিডল্যান্ড",
+}
+COUNTRY_BN = {
+    "Bangladesh": "বাংলাদেশ",
+    "India": "ভারত",
+    "Kenya": "কেনিয়া",
+    "Nigeria": "নাইজেরিয়া",
+    "South Africa": "দক্ষিণ আফ্রিকা",
+    "Pakistan": "পাকিস্তান",
+    "Philippines": "ফিলিপাইন",
+}
+
+# The four messages of the table. The message is the SMS as it came, so it is
+# the same in both languages. `kw` marks the words the reader used.
+MESSAGES = [
+    {
+        "day": 18,
+        "msg": "You have received Cashback <kw>Tk 67.30</kw> for Payment to <kw>SHWAPNO</kw>. <kw>Balance Tk 7,967.30</kw>.",
+        "entry": {"en": "Cashback", "bn": "ক্যাশব্যাক"},
+        "title": {"en": "Shwapno, cashback", "bn": "Shwapno, ক্যাশব্যাক"},
+        "change": 6730,
+        "should": 796730,
+        "says": 796730,
+    },
+    {
+        "day": 19,
+        "msg": "Payment <kw>Tk 780.00</kw> to <kw>PATHAO</kw> successful. Fee Tk 0.00. <kw>Balance Tk 7,187.30</kw>.",
+        "entry": {"en": "Transport", "bn": "যাতায়াত"},
+        "title": {"en": "Pathao, transport", "bn": "Pathao, যাতায়াত"},
+        "change": -78000,
+        "should": 718730,
+        "says": 718730,
+    },
+    {
+        "day": 21,
+        "msg": "Send Money <kw>Tk 2,000.00</kw> to <kw>01712****40</kw> successful. <kw>Fee Tk 5.00</kw>. <kw>Balance Tk 4,862.30</kw>.",
+        "entry": {"en": "Ma, family", "bn": "মা, পরিবার"},
+        "title": {"en": "Ma, family", "bn": "মা, পরিবার"},
+        "change": -200500,
+        "should": 518230,
+        "says": 486230,
+    },
+    {
+        "day": 22,
+        "msg": "Payment <kw>Tk 460.00</kw> to <kw>CHALDAL</kw> successful. Fee Tk 0.00. <kw>Balance Tk 4,402.30</kw>.",
+        "entry": {"en": "Groceries", "bn": "বাজার"},
+        "title": {"en": "Chaldal, groceries", "bn": "Chaldal, বাজার"},
+        "change": -46000,
+        "should": 440230,
+        "says": 440230,
+    },
+]
+
+WORDS = {
+    "en": {
+        "title": "Bengal Ledger: the ledger that checks itself against your bank",
+        "description": "An Android ledger built from the payment SMS already on your phone. It checks every printed balance and has no internet permission.",
+        "name": "Bengal Ledger",
+        "nav_label": "Parts of this page",
+        "nav": ["How it checks", "Reports", "Privacy", "Install"],
+        "download": "Download",
+        "download_android": "Download for Android",
+        "play": "Get it on Google Play",
+        "see_checks": "See how it checks",
+        "not_out": "The first public build is not out yet.",
+        "version_line": "Version {version}, {size}",
+        "h1": "The ledger that checks itself against your bank",
+        "lead": "For anyone whose payments are confirmed by SMS. Bengal Ledger reads the payment SMS already on your phone, works out what you have in every account, and shows you any money that no message explains. Tested in Bangladesh. It reads, and asks first, in India, Kenya, Nigeria and South Africa, and is learning Pakistan and the Philippines.",
+        "facts": [
+            ("Runs", "Entirely on your phone"),
+            ("Internet permission", "None"),
+            ("Languages", 'English, <span lang="bn">বাংলা</span>'),
+            ("Needs", "Android 7 or newer"),
+            ("Code", "Public on GitHub"),
+        ],
+        "alt": {
+            "home": "The Home screen: a total balance of 83,761.80 taka, its line through December, four accounts, and three messages that need a quick look.",
+            "cash-flow-dark": "The Cash flow report in the dark theme: December from its opening balance to its closing balance, step by step.",
+            "cash-flow": "The Cash flow report: opening balance, money in, spent, saved, lent, 320.00 not explained and the closing balance, with last month beside each.",
+            "spending": "The Spending report: 33,878.70 spent by 22 December against November, and every category in its group.",
+            "trend": "The Trend report: money in beside spending for six months, and what was left in each.",
+        },
+        "checks_h2": "It does the sum your bank leaves to you",
+        "checks_p": "Most payment SMS end with a balance. Bengal Ledger compares it with what the entries say, message by message.",
+        "table_caption": "Four messages from bKash, the balance each should leave, and the balance bKash printed",
+        "th": ["Date", "Message from bKash", "Entry", "Change", "Should be", "bKash says", "Check"],
+        "month_short": "Dec",
+        "matches": "Matches",
+        "gap_text": "left bKash between 19 and 21 December and no message says why. The ledger asks you what it was, and keeps it out of your spending until you answer.",
+        "own_h2": "Moving your own money is not spending",
+        "own_p": "Bank to wallet, cash out and ATM all send a debit SMS. Add them up and spending can look twice its size. The ledger pairs both sides and counts only the charge.",
+        "own_sum": "{total} left these accounts in December. {spent} of it was spent.",
+        "own_label": "Every debit message of December, by what it was",
+        "split": ["Spent", "Moved between your accounts", "Saved", "Lent"],
+        "reports_h2": "A full set of accounts, every month",
+        "reports_p": "Opening balance to closing balance, with last month beside it. Tap a figure for the entries behind it, and an entry for its original message.",
+        "reports_label": "Three reports",
+        "reports": [
+            ("cash-flow", "Cash flow", "What came in, what went where, and what is left."),
+            ("spending", "Spending", "Fixed costs, everyday costs, and the change since last month."),
+            ("trend", "Trend", "Six months, a year, or everything your messages remember."),
+        ],
+        "inside_h2": "Also inside",
+        "inside_left": [
+            ("Coming up", "Rent and bills found from past payments, parcels you add, and about what will be left after them."),
+            ("People and dues", "Who owes you, who you owe, and for how long."),
+            ("Charges", "Every cash-out and send-money fee, added up for the month and the year."),
+            ("Search", "Type “pathao over 300” and get the payments and their total."),
+            ("Without SMS access", "Share a message to it, paste one, or bring in a statement, when you would rather not let it read your SMS."),
+            ("New messages", "Show it the amount, the balance and the name in a message it has not seen. It reads the next one itself."),
+        ],
+        "inside_right": [
+            ("Statements", "PDF or spreadsheet for a month, a range, or July to June."),
+            ("Cash", "Tell it once what is in your hand. ATM and cash-out add to it."),
+            ("Backup", "One file, locked with your passphrase, kept where you choose."),
+            ("Bangla", "The whole app, with Bangla digits and dates."),
+            ("What it can do", "A screen that shows what the app is allowed to do, read from Android itself."),
+        ],
+        "privacy_h2": "It cannot go online",
+        "privacy_p": "Android only lets an app use the internet if it asks for that permission. Bengal Ledger does not ask, so nothing it reads can leave your phone unless you send it.",
+        "check_h3": "Check it yourself",
+        "check_p": "Open App info for Bengal Ledger, then Permissions, the three dots, and All permissions. Network access is not in the list. Names differ a little between phones. The app shows the same list itself, in Settings under “What this app can do”. The code is on GitHub too, so anyone can read what it does.",
+        "happens": [
+            ("Payment SMS", "Read, and written into your ledger with the original kept beside it."),
+            ("Codes and offers", "Skipped. Never saved."),
+            ("Personal messages", "Checked on the phone, then skipped. Never saved."),
+            ("Unknown banks", "Never guessed. You are asked first."),
+            ("Ads and accounts", "There are none."),
+        ],
+        "reads_h2": "Messages it knows on day one",
+        "reads_p": "For any other bank, the app shows you the first message, asks whose account it is, and remembers your answer.",
+        "reads_tested": "Bangladesh, tested",
+        "reads_proving": "Reads, and asks first",
+        "reads_learning": "Learning",
+        "independent": "Bengal Ledger is independent. It is not made by, or linked to, any bank or wallet named here.",
+        "install_h2": "Install it by hand, in three steps",
+        "steps": [
+            ("Download and open the file", "Your browser asks if it may install apps. Allow it for this one."),
+            ("Allow SMS", "If Android holds it back, open App info, tap the three dots, then Allow restricted settings."),
+            ("Say what cash you have", "It is the one thing no message knows. Your ledger is ready."),
+        ],
+        "install_note": "The file comes from the releases page on GitHub. Already using version 1? Install over it. Your ledger moves across, and a copy of the old one is kept.",
+        "install_note_play": "The file comes from the releases page on GitHub, not the Play Store. Already using version 1? Install over it. Your ledger moves across, and a copy of the old one is kept.",
+        "play_protect": "If your phone refuses to install it, Google Play Protect is stopping an app from outside the Play Store that asks to read SMS. Use the Play Store version.",
+        "foot": 'Bengal Ledger, a tool by <a href="{author}">tanziro.com</a>.',
+        "foot_code": '<a href="{repo}">Code on GitHub</a>.',
+        "foot_note": "Every figure on this page is a made-up month.",
+        "other_lang": ("bn.html", "bn", "বাংলা"),
+    },
+    "bn": {
+        "title": "বেঙ্গল লেজার: যে খাতা ব্যাংকের সঙ্গে নিজেই মিলিয়ে দেখে",
+        "description": "আপনার ফোনে থাকা পেমেন্ট এসএমএস থেকে তৈরি অ্যান্ড্রয়েডের হিসাবের খাতা। এটি প্রতিটি ছাপা ব্যালেন্স মিলিয়ে দেখে, আর এর ইন্টারনেট অনুমতি নেই।",
+        "name": "বেঙ্গল লেজার",
+        "nav_label": "এই পাতার অংশ",
+        "nav": ["কীভাবে মেলায়", "হিসাব", "গোপনীয়তা", "ইনস্টল"],
+        "download": "ডাউনলোড",
+        "download_android": "অ্যান্ড্রয়েডের জন্য ডাউনলোড",
+        "play": "Google Play থেকে নিন",
+        "see_checks": "কীভাবে মেলায় দেখুন",
+        "not_out": "প্রথম পাবলিক বিল্ড এখনো বের হয়নি।",
+        "version_line": "সংস্করণ {version}, {size}",
+        "h1": "যে খাতা ব্যাংকের সঙ্গে নিজেই মিলিয়ে দেখে",
+        "lead": "যাঁদের পেমেন্টের খবর এসএমএসে আসে, তাঁদের সবার জন্য। বেঙ্গল লেজার আপনার ফোনে থাকা পেমেন্ট এসএমএস পড়ে, প্রতিটি অ্যাকাউন্টে কত আছে বের করে, আর যে টাকার কথা কোনো মেসেজে নেই তা দেখিয়ে দেয়। বাংলাদেশে পরীক্ষিত। ভারত, কেনিয়া, নাইজেরিয়া ও দক্ষিণ আফ্রিকায় পড়ে, তবে আগে জিজ্ঞেস করে। পাকিস্তান ও ফিলিপাইন শিখছে।",
+        "facts": [
+            ("চলে", "পুরোপুরি আপনার ফোনে"),
+            ("ইন্টারনেট অনুমতি", "নেই"),
+            ("ভাষা", '<span lang="en">English</span>, বাংলা'),
+            ("লাগে", "অ্যান্ড্রয়েড ৭ বা নতুন"),
+            ("কোড", "GitHub-এ প্রকাশ্য"),
+        ],
+        "alt": {
+            "home": "হোম পাতা: মোট আছে ৮৩,৭৬১.৮০ টাকা, ডিসেম্বর জুড়ে তার রেখা, চারটি অ্যাকাউন্ট, আর তিনটি মেসেজ যা একবার দেখা দরকার।",
+            "cash-flow-dark": "ডার্ক থিমে নগদ প্রবাহের হিসাব: ডিসেম্বরের শুরুর ব্যালেন্স থেকে শেষ ব্যালেন্স, ধাপে ধাপে।",
+            "cash-flow": "নগদ প্রবাহের হিসাব: শুরুর ব্যালেন্স, এসেছে, খরচ, সঞ্চয়, ধার, ৩২০.০০ হিসাব মেলেনি আর শেষ ব্যালেন্স, প্রতিটির পাশে গত মাস।",
+            "spending": "খরচের হিসাব: ২২ ডিসেম্বর পর্যন্ত খরচ ৩৩,৮৭৮.৭০, নভেম্বরের পাশে, আর প্রতিটি খাত তার দলে।",
+            "trend": "ধারার হিসাব: ছয় মাসের আয়ের পাশে খরচ, আর প্রতি মাসে কত রইল।",
+        },
+        "checks_h2": "যে যোগ-বিয়োগ ব্যাংক আপনার ওপর ছেড়ে দেয়, তা এটি করে দেয়",
+        "checks_p": "বেশির ভাগ পেমেন্ট এসএমএসের শেষে ব্যালেন্স থাকে। বেঙ্গল লেজার প্রতিটি মেসেজ ধরে সেটি লেখাগুলোর হিসাবের সঙ্গে মিলিয়ে দেখে।",
+        "table_caption": "বিকাশের চারটি মেসেজ, প্রতিটির পর ব্যালেন্স কত হওয়ার কথা, আর বিকাশ কত ছেপেছে",
+        "th": ["তারিখ", "বিকাশের মেসেজ", "লেখা", "বদল", "হওয়ার কথা", "বিকাশ বলছে", "যাচাই"],
+        "month_short": "ডিসে",
+        "matches": "মিলেছে",
+        "gap_text": "১৯ থেকে ২১ ডিসেম্বরের মধ্যে বিকাশ থেকে বেরিয়ে গেছে, অথচ কোনো মেসেজে তার কারণ নেই। খাতা জিজ্ঞেস করে এটি কী ছিল, আর আপনি উত্তর না দেওয়া পর্যন্ত একে খরচের বাইরে রাখে।",
+        "own_h2": "নিজের টাকা সরানো খরচ নয়",
+        "own_p": "ব্যাংক থেকে ওয়ালেট, ক্যাশ আউট আর এটিএম, সবই ডেবিট এসএমএস পাঠায়। সব যোগ করলে খরচ দ্বিগুণ দেখাতে পারে। খাতা দুই দিক মিলিয়ে শুধু চার্জটুকু গোনে।",
+        "own_sum": "ডিসেম্বরে এই অ্যাকাউন্টগুলো থেকে {total} বেরিয়েছে। তার {spent} খরচ।",
+        "own_label": "ডিসেম্বরের প্রতিটি ডেবিট মেসেজ, কোনটি কী ছিল",
+        "split": ["খরচ", "নিজের অ্যাকাউন্টের মধ্যে সরানো", "সঞ্চয়", "ধার দিয়েছি"],
+        "reports_h2": "প্রতি মাসে পুরো হিসাব",
+        "reports_p": "শুরুর ব্যালেন্স থেকে শেষ ব্যালেন্স, পাশে গত মাস। কোনো অঙ্কে ট্যাপ করলে তার পেছনের লেখাগুলো, আর লেখায় ট্যাপ করলে তার আসল মেসেজ।",
+        "reports_label": "তিনটি হিসাব",
+        "reports": [
+            ("cash-flow", "নগদ প্রবাহ", "কী এল, কোথায় গেল, আর কত রইল।"),
+            ("spending", "খরচ", "নির্দিষ্ট খরচ, রোজকার খরচ, আর গত মাস থেকে বদল।"),
+            ("trend", "ধারা", "ছয় মাস, এক বছর, অথবা আপনার মেসেজে যত দিন আছে।"),
+        ],
+        "inside_h2": "আরও যা আছে",
+        "inside_left": [
+            ("সামনে আছে", "আগের পেমেন্ট থেকে পাওয়া ভাড়া ও বিল, আপনার যোগ করা পার্সেল, আর এসবের পর মোটামুটি কত থাকবে।"),
+            ("মানুষ ও পাওনা-দেনা", "কে আপনাকে দেবে, আপনি কাকে দেবেন, আর কত দিন ধরে।"),
+            ("চার্জ", "ক্যাশ আউট ও সেন্ড মানির প্রতিটি ফি, মাস ও বছর ধরে যোগ করা।"),
+            ("খোঁজা", "“pathao ৩০০-এর বেশি” লিখুন, পেমেন্টগুলো আর তাদের মোট পেয়ে যাবেন।"),
+            ("এসএমএস অনুমতি ছাড়া", "এসএমএস পড়তে দিতে না চাইলে মেসেজ শেয়ার করুন, পেস্ট করুন, অথবা বিবরণী ফাইল আনুন।"),
+            ("নতুন মেসেজ", "অচেনা মেসেজে টাকার অঙ্ক, ব্যালেন্স ও নাম একবার দেখিয়ে দিন। পরেরটি অ্যাপ নিজেই পড়বে।"),
+        ],
+        "inside_right": [
+            ("বিবরণী", "এক মাস, যেকোনো সময়সীমা, অথবা জুলাই থেকে জুনের জন্য পিডিএফ বা স্প্রেডশিট।"),
+            ("হাতের টাকা", "হাতে কত আছে একবার বলে দিন। এটিএম ও ক্যাশ আউট এতে যোগ হয়।"),
+            ("ব্যাকআপ", "একটি ফাইল, আপনার পাসফ্রেজে তালা দেওয়া, আপনি যেখানে চান সেখানে রাখা।"),
+            ("বাংলা", "পুরো অ্যাপ, বাংলা সংখ্যা ও তারিখসহ।"),
+            ("অ্যাপ যা করতে পারে", "অ্যাপটি কী কী করার অনুমতি পেয়েছে তা দেখানোর একটি পাতা, অ্যান্ড্রয়েড থেকেই পড়া।"),
+        ],
+        "privacy_h2": "এটি অনলাইনে যেতেই পারে না",
+        "privacy_p": "কোনো অ্যাপ ইন্টারনেট ব্যবহার করতে পারে কেবল সেই অনুমতি চাইলে। বেঙ্গল লেজার তা চায় না। তাই আপনি নিজে না পাঠালে এটি যা পড়ে তার কিছুই আপনার ফোন ছেড়ে যেতে পারে না।",
+        "check_h3": "নিজেই যাচাই করুন",
+        "check_p": "বেঙ্গল লেজারের অ্যাপ ইনফো খুলুন, তারপর অনুমতি, তিন ফোঁটা, আর সব অনুমতি। তালিকায় নেটওয়ার্ক ব্যবহারের কথা নেই। ফোনভেদে নামগুলো একটু আলাদা। অ্যাপ নিজেও একই তালিকা দেখায়, সেটিংসে “এই অ্যাপ যা করতে পারে” পাতায়। কোডও GitHub-এ আছে, যে কেউ পড়ে দেখতে পারেন এটি কী করে।",
+        "happens": [
+            ("পেমেন্ট এসএমএস", "পড়া হয়, আর আসল মেসেজ পাশে রেখে আপনার খাতায় লেখা হয়।"),
+            ("কোড ও অফার", "বাদ পড়ে। কখনো রাখা হয় না।"),
+            ("ব্যক্তিগত মেসেজ", "ফোনেই দেখে বাদ দেওয়া হয়। কখনো রাখা হয় না।"),
+            ("অচেনা ব্যাংক", "কখনো আন্দাজ করা হয় না। আগে আপনাকে জিজ্ঞেস করা হয়।"),
+            ("বিজ্ঞাপন ও অ্যাকাউন্ট", "কোনোটিই নেই।"),
+        ],
+        "reads_h2": "প্রথম দিন থেকেই যেসব মেসেজ চেনে",
+        "reads_p": "অন্য যেকোনো ব্যাংকের বেলায় অ্যাপ আপনাকে প্রথম মেসেজটি দেখায়, জিজ্ঞেস করে এটি কার অ্যাকাউন্ট, আর আপনার উত্তর মনে রাখে।",
+        "reads_tested": "বাংলাদেশ, পরীক্ষিত",
+        "reads_proving": "পড়ে, তবে আগে জিজ্ঞেস করে",
+        "reads_learning": "শিখছে",
+        "independent": "বেঙ্গল লেজার স্বাধীন। এখানে নাম থাকা কোনো ব্যাংক বা ওয়ালেট এটি বানায়নি, তাদের সঙ্গে এর কোনো সম্পর্কও নেই।",
+        "install_h2": "নিজ হাতে ইনস্টল, তিন ধাপে",
+        "steps": [
+            ("ফাইল নামিয়ে খুলুন", "ব্রাউজার জিজ্ঞেস করবে এটি অ্যাপ ইনস্টল করতে পারবে কি না। এই একটির জন্য অনুমতি দিন।"),
+            ("এসএমএস অনুমতি দিন", "অ্যান্ড্রয়েড আটকে দিলে অ্যাপ ইনফো খুলুন, তিন ফোঁটায় ট্যাপ করুন, তারপর সীমিত সেটিংসের অনুমতি দিন।"),
+            ("হাতে কত আছে বলুন", "এই একটি কথাই কোনো মেসেজ জানে না। আপনার খাতা তৈরি।"),
+        ],
+        "install_note": "ফাইলটি আসে GitHub-এর রিলিজ পাতা থেকে। সংস্করণ ১ ব্যবহার করছেন? তার ওপরেই ইনস্টল করুন। আপনার খাতা চলে আসবে, আর পুরোনোটির একটি কপি থেকে যাবে।",
+        "install_note_play": "ফাইলটি আসে GitHub-এর রিলিজ পাতা থেকে, Play Store থেকে নয়। সংস্করণ ১ ব্যবহার করছেন? তার ওপরেই ইনস্টল করুন। আপনার খাতা চলে আসবে, আর পুরোনোটির একটি কপি থেকে যাবে।",
+        "play_protect": "ফোন ইনস্টল করতে না দিলে বুঝবেন, Play Store-এর বাইরের যে অ্যাপ এসএমএস পড়তে চায় তাকে Google Play Protect আটকাচ্ছে। Play Store-এর সংস্করণটি নিন।",
+        "foot": 'বেঙ্গল লেজার, <a href="{author}">tanziro.com</a>-এর একটি টুল।',
+        "foot_code": '<a href="{repo}">কোড GitHub-এ</a>।',
+        "foot_note": "এই পাতার সব অঙ্ক একটি বানানো মাসের।",
+        "other_lang": ("index.html", "en", "English"),
+    },
+}
+
+MARK = (
+    '<svg class="mark" viewBox="0 0 28 26" aria-hidden="true" focusable="false">'
+    '<rect class="mark-back" width="28" height="26"/>'
+    '<rect class="mark-line" x="4" y="5" width="20" height="3"/>'
+    '<rect class="mark-line" x="4" y="11.5" width="15" height="3"/>'
+    '<rect class="mark-line" x="4" y="18" width="22" height="3"/>'
+    "</svg>"
+)
+
+
+def _check(label: str) -> str:
+    return (
+        f'<svg class="tick" viewBox="0 0 18 18" role="img" aria-label="{label}" focusable="false">'
+        '<path d="M15 4.5L6.75 12.75L3 9" fill="none" stroke="currentColor" stroke-width="1.75" '
+        'stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    )
 
 
 def render_page(lang: str) -> str:
+    w = WORDS[lang]
     is_bn = lang == "bn"
-    other_href = "index.html" if is_bn else "bn.html"
-    other_label = "English" if is_bn else "বাংলা"
 
+    def fig(text: str) -> str:
+        """Figures in the digits of the page's language."""
+        return text.translate(_BN_DIGITS) if is_bn else text
+
+    def money(minor: int, sign: bool = False) -> str:
+        text = lakh(minor)
+        if sign:
+            text = ("+" if minor > 0 else "\u2212") + text
+        return fig(text)
+
+    # Download. While RELEASED is false the buttons are left out and the page
+    # says that the first public build is not out yet.
+    nav_button = hero_buttons = install_button = version_line = ""
+    not_out = f'<p class="not-out">{w["not_out"]}</p>'
+    see = f'<a class="btn btn-quiet" href="#checks">{w["see_checks"]}</a>'
     if RELEASED:
-        download_nav = f'<a class="btn btn-primary" href="{APK_URL}">{"ডাউনলোড" if is_bn else "Download"}</a>'
+        nav_button = f'<a class="btn btn-primary" href="{APK_URL}">{w["download"]}</a>'
+        apk = f'<a class="btn btn-primary" href="{APK_URL}">{w["download_android"]}</a>'
+        install_button = apk
         if PLAY_URL:
-            hero_cta = (
-                f'<a class="btn btn-primary" href="{PLAY_URL}">{"Google Play থেকে নিন" if is_bn else "Get it on Google Play"}</a>'
-                f'<a class="btn btn-quiet" href="{APK_URL}">{"APK ডাউনলোড (" + VERSION + ", " + APK_SIZE + ")" if is_bn else f"Download APK ({VERSION}, {APK_SIZE})"}</a>'
-            )
+            play = f'<a class="btn btn-primary" href="{PLAY_URL}">{w["play"]}</a>'
+            apk_quiet = f'<a class="btn btn-quiet" href="{APK_URL}">{w["download_android"]}</a>'
+            hero_buttons = f"{play}\n          {apk_quiet}\n          {see}"
+            install_button = f"{play}\n          {apk_quiet}"
         else:
-            hero_cta = (
-                f'<a class="btn btn-primary" href="{APK_URL}">{"APK ডাউনলোড (" + VERSION + ", " + APK_SIZE + ")" if is_bn else f"Download APK ({VERSION}, {APK_SIZE})"}</a>'
-                f'<a class="btn btn-quiet" href="{REPO_URL}">{"GitHub-এ কোড দেখুন" if is_bn else "Public on GitHub"}</a>'
-            )
+            hero_buttons = f"{apk}\n          {see}"
+        line = w["version_line"].format(version=fig(VERSION), size=fig(APK_SIZE))
+        version_line = f'\n          <p class="small version">{line}</p>'
     else:
-        download_nav = ""
-        not_out = (
-            "প্রথম পাবলিক বিল্ড এখনো প্রকাশিত হয়নি।"
-            if is_bn
-            else "The first public build is not out yet."
+        hero_buttons = f"{see}\n          {not_out}"
+        install_button = not_out
+
+    install_note = w["install_note_play"] if PLAY_URL else w["install_note"]
+    play_protect = f'\n        <p class="small">{w["play_protect"]}</p>' if (RELEASED and PLAY_URL) else ""
+
+    other_href, other_code, other_name = w["other_lang"]
+    anchors = ["#checks", "#reports", "#privacy", "#install"]
+    nav_links = "\n".join(
+        f'          <a href="{href}">{label}</a>' for href, label in zip(anchors, w["nav"])
+    )
+
+    facts = "\n".join(
+        "            <div><dt>{}</dt><dd>{}</dd></div>".format(
+            label,
+            f'<a href="{REPO_URL}">{value}</a>' if i == 4 else value,
         )
-        hero_cta = (
-            f'<div class="release-note">{not_out}</div>'
-            f'<a class="btn btn-quiet" href="{REPO_URL}">{"GitHub-এ কোড" if is_bn else "Public on GitHub"}</a>'
+        for i, (label, value) in enumerate(w["facts"])
+    )
+
+    def phone(name: str, extra: str = "") -> str:
+        cls = "phone" + (f" {extra}" if extra else "")
+        return f'<img class="{cls}" src="img/{name}.webp" width="412" height="892" alt="{w["alt"][name]}">'
+
+    # The table of checked messages.
+    th = w["th"]
+    head_cells = "\n".join(
+        [
+            f'              <th scope="col" role="columnheader">{th[0]}</th>',
+            f'              <th scope="col" role="columnheader">{th[1]}</th>',
+            f'              <th scope="col" role="columnheader">{th[2]}</th>',
+            f'              <th scope="col" role="columnheader" class="num">{th[3]}</th>',
+            f'              <th scope="col" role="columnheader" class="num">{th[4]}</th>',
+            f'              <th scope="col" role="columnheader" class="num">{th[5]}</th>',
+            f'              <th scope="col" role="columnheader" class="c-check"><span class="vh">{th[6]}</span></th>',
+        ]
+    )
+    rows = []
+    for i, m in enumerate(MESSAGES):
+        off = m["should"] != m["says"]
+        cls = " ".join(c for c in ("first" if i == 0 else "", "off" if off else "") if c)
+        row_class = f' class="{cls}"' if cls else ""
+        msg = m["msg"].replace("<kw>", '<span class="kw">').replace("</kw>", "</span>")
+        check = (
+            f'<span class="gap-figure">{money(m["should"] - m["says"])}</span>'
+            if off
+            else _check(w["matches"])
+        )
+        rows.append(
+            f"""            <tr role="row"{row_class}>
+              <td role="cell" class="c-date">{fig(str(m["day"]))} {w["month_short"]}</td>
+              <td role="cell" class="c-msg" lang="en">{msg}</td>
+              <td role="cell" class="c-entry"><span class="wide">{m["entry"][lang]}</span> <span class="narrow">{m["title"][lang]}</span></td>
+              <td role="cell" class="num c-change" data-label="{th[3]}">{money(m["change"], sign=True)}</td>
+              <td role="cell" class="num c-should" data-label="{th[4]}">{money(m["should"])}</td>
+              <td role="cell" class="num c-says" data-label="{th[5]}">{money(m["says"])}</td>
+              <td role="cell" class="c-check">{check}</td>
+            </tr>"""
+        )
+    table_rows = "\n".join(rows)
+    gap_minor = next(m["should"] - m["says"] for m in MESSAGES if m["should"] != m["says"])
+
+    # The bar of debit messages, from the fixture.
+    split = debit_split()
+    kinds = ["spent", "moved", "saved", "lent"]
+    segments = "\n".join(
+        f"""          <li class="seg seg-{kinds[i]}" style="--share:{split["share"][i]};--rel:{split["rel"][i]}">
+            <span class="seg-bar"></span>
+            <span class="seg-value">{money(split["parts"][i])}</span>
+            <span class="seg-label">{w["split"][i]}</span>
+          </li>"""
+        for i in range(4)
+    )
+    own_sum = w["own_sum"].format(total=money(split["total"]), spent=money(split["parts"][0]))
+
+    screens = "\n".join(
+        f"""          <figure class="screen">
+            {phone(name)}
+            <figcaption>
+              <h3>{title}</h3>
+              <p>{line}</p>
+            </figcaption>
+          </figure>"""
+        for name, title, line in w["reports"]
+    )
+
+    def rules(items, indent: str) -> str:
+        return "\n".join(
+            f'{indent}<div class="rule"><dt>{label}</dt><dd>{text}</dd></div>' for label, text in items
         )
 
-    play_protect_note = ""
-    if PLAY_URL:
-        play_protect_note = (
-            '<p class="subtle">ফোন ইনস্টল আটকালে বুঝবেন Play Store-এর বাইরের SMS-পড়া অ্যাপে Google Play Protect বাধা দিচ্ছে। Play Store সংস্করণ ব্যবহার করুন।</p>'
-            if is_bn
-            else '<p class="subtle">If your phone refuses to install it, Google Play Protect is stopping an app from outside the Play Store that asks to read SMS. Use the Play Store version.</p>'
-        )
+    # What it reads, country by country, from the markets fixture.
+    all_markets = markets()
+    by_trust = {"tested": [], "proving": [], "learning": []}
+    for market in all_markets:
+        by_trust[market["trust"]].append(market)
+    tested_names = {p["name"] for market in by_trust["tested"] for p in market["providers"]}
+    assert tested_names == set(BD_SENDERS), "the eight senders are not the fixture's"
 
-    if not is_bn:
-        hero_lead = (
-            "A ledger for anyone whose payments are confirmed by SMS, built from the messages already on your phone. It is tested in Bangladesh, reads and asks first in India, Kenya, Nigeria and South Africa, and is learning Pakistan and the Philippines. Nothing leaves your phone."
-            if PART_TWO
-            else "A ledger built from the payment SMS already on your phone. It reads bank and mobile wallet alerts, checks every printed balance, and never asks for internet access."
-        )
-        extra_features = (
-            """
-            <div class="ruled-item"><h3>Other ways in</h3><p class="muted">Share a message from your SMS app, paste one directly, or bring in a CSV statement without granting SMS access.</p></div>
-            <div class="ruled-item"><h3>Teach a new message</h3><p class="muted">Tap the amount, balance, party and reference in any unknown bank alert once so the app reads future alerts like it.</p></div>
-            <div class="ruled-item"><h3>What this app can do</h3><p class="muted">A screen in Settings reads Android's own permission list and build signature live every time you open it.</p></div>
-            """
-            if PART_TWO
-            else ""
-        )
-        privacy_extra = (
-            '<li><strong>See permissions inside the app:</strong> open Settings &rarr; "What this app can do" to see Android\'s live permission list and signing fingerprint.</li>'
-            if PART_TWO
-            else ""
-        )
-        senders_block = (
-            """
-            <p class="muted"><strong>Bangladesh (tested):</strong></p>
-            <div class="senders-list">
-              <span class="sender-pill">bKash</span><span class="sender-pill">Nagad</span><span class="sender-pill">Pathao Pay</span><span class="sender-pill">DBBL</span><span class="sender-pill">EBL</span><span class="sender-pill">City Bank and AMEX</span><span class="sender-pill">Al-Arafah</span><span class="sender-pill">Midland</span>
-            </div>
-            <p class="muted" style="margin-top:20px;"><strong>Reads, and asks first (proving):</strong></p>
-            <div class="senders-list">
-              <span class="sender-pill">India: HDFC Bank, State Bank of India, Axis Bank</span>
-              <span class="sender-pill">Kenya: M-PESA, Airtel Money, KCB, Equity Bank, Co-operative Bank</span>
-              <span class="sender-pill">Nigeria: GTBank, Zenith Bank, Moniepoint, OPay</span>
-              <span class="sender-pill">South Africa: FNB, Absa, Capitec</span>
-            </div>
-            <p class="muted" style="margin-top:20px;"><strong>Learning:</strong></p>
-            <div class="senders-list">
-              <span class="sender-pill">Pakistan (PKR)</span><span class="sender-pill">Philippines (PHP)</span>
-            </div>
-            """
-            if PART_TWO
-            else """
-            <div class="senders-list">
-              <span class="sender-pill">bKash</span><span class="sender-pill">Nagad</span><span class="sender-pill">Pathao Pay</span><span class="sender-pill">DBBL</span><span class="sender-pill">EBL</span><span class="sender-pill">City Bank and AMEX</span><span class="sender-pill">Al-Arafah</span><span class="sender-pill">Midland</span>
-            </div>
-            """
-        )
+    def country(name: str) -> str:
+        return COUNTRY_BN[name] if is_bn else name
 
-        return f"""<!DOCTYPE html>
-<html lang="en">
+    senders = "\n".join(
+        f"            <li>{BD_SENDERS_BN[name] if is_bn else name}</li>" for name in BD_SENDERS
+    )
+    joiner = ", "
+    proving = rules(
+        [
+            (country(market["country"]), f'<span lang="en">{joiner.join(p["name"] for p in market["providers"])}</span>')
+            for market in by_trust["proving"]
+        ],
+        "            ",
+    )
+    learning = "\n".join(f'            <li>{country(market["country"])}</li>' for market in by_trust["learning"])
+
+    steps = "\n".join(
+        f"""          <li>
+            <span class="num">{fig(str(i + 1))}</span>
+            <h3>{title}</h3>
+            <p>{text}</p>
+          </li>"""
+        for i, (title, text) in enumerate(w["steps"])
+    )
+
+    foot = w["foot"].format(author=AUTHOR_URL)
+    foot_code = w["foot_code"].format(repo=REPO_URL)
+
+    return f"""<!DOCTYPE html>
+<html lang="{lang}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Bengal Ledger — Offline SMS ledger for Android</title>
+  <meta name="color-scheme" content="light dark">
+  <title>{w["title"]}</title>
+  <meta name="description" content="{w["description"]}">
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
-  <header class="bar">
-    <div class="wrap bar-inner">
-      <a class="brand" href="index.html">
-        <span class="mark" aria-hidden="true"><span></span><span></span><span></span></span>
-        <span>Bengal Ledger</span>
-      </a>
-      <nav class="nav-links" aria-label="Primary">
-        <a href="#checks">How it checks</a>
-        <a href="#reports">Reports</a>
-        <a href="#privacy">Privacy</a>
-        <a href="#install">Install</a>
+<body id="top">
+  <header class="nav">
+    <div class="wrap nav-row">
+      <a class="brand" href="#top">{MARK}<span>{w["name"]}</span></a>
+      <nav class="nav-links" aria-label="{w["nav_label"]}">
+{nav_links}
       </nav>
-      <div class="bar-actions">
-        <a class="btn btn-quiet" href="{other_href}">{other_label}</a>
-        {download_nav}
-      </div>
+      <a class="lang" href="{other_href}" lang="{other_code}" hreflang="{other_code}">{other_name}</a>
+      {nav_button}
     </div>
   </header>
 
   <main>
-    <section>
-      <div class="wrap hero-grid">
-        <div>
-          <h1>Your payment SMS, reconciled into one ledger.</h1>
-          <p class="lead">{hero_lead}</p>
-          <div class="hero-actions">{hero_cta}</div>
-          <ul class="facts">
-            <li><span>Internet permission</span><strong>None</strong></li>
-            <li><span>Android version</span><strong>Android 7 or newer</strong></li>
-            <li><span>Languages</span><strong>English and Bangla</strong></li>
-            <li><span>Export</span><strong>PDF or spreadsheet (CSV)</strong></li>
-            <li><span>Version</span><strong>{VERSION}</strong></li>
-          </ul>
-        </div>
-        <div class="hero-phones">
-          <img class="phone-frame" src="img/home.webp" width="412" height="892" alt="Bengal Ledger Home screen showing total balance, accounts and monthly summary in light theme">
-          <img class="phone-frame" src="img/cash-flow-dark.webp" width="412" height="892" alt="Bengal Ledger Cash flow report in dark theme showing bridge chart and reconciled statement">
+    <section class="hero">
+      <div class="wrap">
+        <h1>{w["h1"]}</h1>
+        <div class="hero-body">
+          <p class="lead hero-lead">{w["lead"]}</p>
+          <div class="cta">
+          {hero_buttons}{version_line}
+          </div>
+          <div class="product">
+            {phone("home")}
+            {phone("cash-flow-dark", "phone-dark")}
+          </div>
+          <dl class="facts">
+{facts}
+          </dl>
         </div>
       </div>
     </section>
 
     <section id="checks">
       <div class="wrap">
-        <h2>A printed balance is the truth.</h2>
-        <p class="lead">Instead of guessing totals from income minus spending, Bengal Ledger checks every printed balance against the messages before it and flags what does not add up.</p>
-        <div class="table-wrap">
-          <table class="ledger-table">
-            <thead>
-              <tr>
-                <th>Message (bKash)</th>
-                <th class="num">Should leave</th>
-                <th class="num">bKash printed</th>
-                <th class="num">Check</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><span class="kw">Deposit</span> from iBanking <span class="kw">Tk 6,000.00</span> · Balance <span class="kw">Tk 8,950.00</span></td>
-                <td class="num">8,950.00</td>
-                <td class="num">8,950.00</td>
-                <td class="num in-text">Matches</td>
-              </tr>
-              <tr>
-                <td><span class="kw">Bill paid</span> Link3 <span class="kw">Tk 1,050.00</span> · Balance <span class="kw">Tk 7,900.00</span></td>
-                <td class="num">7,900.00</td>
-                <td class="num">7,900.00</td>
-                <td class="num in-text">Matches</td>
-              </tr>
-              <tr>
-                <td><span class="kw">Payment</span> SHWAPNO <span class="kw">Tk 2,717.70</span> · Balance <span class="kw">Tk 5,182.30</span></td>
-                <td class="num">5,182.30</td>
-                <td class="num">5,182.30</td>
-                <td class="num in-text">Matches</td>
-              </tr>
-              <tr class="gap-row">
-                <td><span class="kw">Payment</span> PATHAO <span class="kw">Tk 460.00</span> · Balance <span class="kw">Tk 4,402.30</span></td>
-                <td class="num">5,182.30</td>
-                <td class="num alert-text">4,862.30 before payment</td>
-                <td class="num alert-text">&minus;320.00 gap</td>
-              </tr>
-            </tbody>
-          </table>
+        <div class="head">
+          <h2>{w["checks_h2"]}</h2>
+          <p>{w["checks_p"]}</p>
         </div>
-        <p class="muted" style="margin-top:16px;">When a gap opens, the app asks whether you spent it, moved it, have the missing SMS to paste, or want to leave it marked as not explained.</p>
+        <table class="checks" role="table">
+          <caption class="vh">{w["table_caption"]}</caption>
+          <thead role="rowgroup">
+            <tr role="row">
+{head_cells}
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+{table_rows}
+          </tbody>
+        </table>
+        <p class="gap"><strong class="gap-amount">{money(gap_minor)}</strong> <span>{w["gap_text"]}</span></p>
       </div>
     </section>
 
     <section>
       <div class="wrap">
-        <h2>Moving your own money is not spending.</h2>
-        <p class="lead">In our sample December month, debit SMS totalled ৳ 62,196.00 — but less than half was actual spending.</p>
-        <div class="bar-card">
-          <div class="subtle">Total debit alerts in December: ৳ 62,196.00</div>
-          <div class="stacked-bar" role="img" aria-label="Debit alerts split into Spent 30,696, Moved 24,000, Saved 5,000, Lent 2,500">
-            <div class="seg-spent" style="width:49.35%"></div>
-            <div class="seg-moved" style="width:38.59%"></div>
-            <div class="seg-saved" style="width:8.04%"></div>
-            <div class="seg-lent" style="width:4.02%"></div>
-          </div>
-          <div class="bar-legend">
-            <div class="legend-item">
-              <div class="subtle"><span class="legend-dot seg-spent"></span>Spent</div>
-              <strong>৳ 30,696.00</strong>
-            </div>
-            <div class="legend-item">
-              <div class="subtle"><span class="legend-dot seg-moved"></span>Moved between own accounts</div>
-              <strong>৳ 24,000.00</strong>
-            </div>
-            <div class="legend-item">
-              <div class="subtle"><span class="legend-dot seg-saved"></span>Saved (DPS)</div>
-              <strong>৳ 5,000.00</strong>
-            </div>
-            <div class="legend-item">
-              <div class="subtle"><span class="legend-dot seg-lent"></span>Lent</div>
-              <strong>৳ 2,500.00</strong>
-            </div>
-          </div>
+        <div class="head">
+          <h2>{w["own_h2"]}</h2>
+          <p>{w["own_p"]}</p>
         </div>
+        <p class="sum">{own_sum}</p>
+        <ul class="split" aria-label="{w["own_label"]}">
+{segments}
+        </ul>
       </div>
     </section>
 
     <section id="reports">
       <div class="wrap">
-        <h2>Reports that close to the paisa.</h2>
-        <div class="reports-grid">
-          <div class="report-card">
-            <h3>Cash flow</h3>
-            <p class="muted">Opening balance, inflows, spending, savings, unexplained gaps, and closing balance — both columns close.</p>
-            <img class="phone-frame" src="img/cash-flow.webp" width="412" height="892" alt="Cash flow statement screen showing opening balance, bridge chart, and closing balance">
-          </div>
-          <div class="report-card">
-            <h3>Spending</h3>
-            <p class="muted">Compare daily cumulative spending against the same days last month across Fixed, Everyday, and Other.</p>
-            <img class="phone-frame" src="img/spending.webp" width="412" height="892" alt="Spending report screen showing cumulative line comparison and three category groups">
-          </div>
-          <div class="report-card">
-            <h3>Trend</h3>
-            <p class="muted">See monthly income beside spending over six months and your average left over from complete months.</p>
-            <img class="phone-frame" src="img/trend.webp" width="412" height="892" alt="Trend report screen showing six-month paired bars and monthly table">
-          </div>
+        <div class="head head-reports">
+          <h2>{w["reports_h2"]}</h2>
+          <p>{w["reports_p"]}</p>
         </div>
+        <div class="screens" role="group" aria-label="{w["reports_label"]}" tabindex="0">
+{screens}
+        </div>
+      </div>
+    </section>
+
+    <section class="inside">
+      <div class="wrap">
+        <h2>{w["inside_h2"]}</h2>
+        <div class="cols">
+          <dl class="rules">
+{rules(w["inside_left"], "            ")}
+          </dl>
+          <dl class="rules">
+{rules(w["inside_right"], "            ")}
+          </dl>
+        </div>
+      </div>
+    </section>
+
+    <section id="privacy" class="band">
+      <div class="wrap pair">
+        <div class="pair-words">
+          <h2>{w["privacy_h2"]}</h2>
+          <p class="lead">{w["privacy_p"]}</p>
+          <h3 class="strong">{w["check_h3"]}</h3>
+          <p>{w["check_p"]}</p>
+        </div>
+        <dl class="rules">
+{rules(w["happens"], "          ")}
+        </dl>
       </div>
     </section>
 
     <section>
       <div class="wrap">
-        <h2>Also inside</h2>
-        <div class="two-col">
-          <div class="ruled-item"><h3>Review queue</h3><p class="muted">Ambiguous messages wait for one tap instead of guessing wrong, with rules you can inspect or delete.</p></div>
-          <div class="ruled-item"><h3>People and dues</h3><p class="muted">Track loans given, repayments, and shop tabs separately from everyday spending.</p></div>
-          <div class="ruled-item"><h3>Coming up</h3><p class="muted">Detects repeating bills, savings, and expected parcels to estimate what stays after the next 30 days.</p></div>
-          <div class="ruled-item"><h3>Plain-phrase search</h3><p class="muted">Search like "pathao over 300", "in november", "cash", or "moved" with totals and monthly bars.</p></div>
-          <div class="ruled-item"><h3>PDF or spreadsheet</h3><p class="muted">Export A4 Bangla-shaped PDFs via Android native rendering or formula-safe UTF-8 CSV files.</p></div>
-          <div class="ruled-item"><h3>Encrypted backup</h3><p class="muted">Argon2id + AES-256-GCM .bledger files on your phone with atomic restore.</p></div>
-          <div class="ruled-item"><h3>App lock and privacy</h3><p class="muted">Biometric or device PIN lock plus FLAG_SECURE when locked or hiding amounts.</p></div>
-          <div class="ruled-item"><h3>Full Bangla and dark mode</h3><p class="muted">Every label, digit, date, and number grouping switches cleanly with bundled fonts.</p></div>
-          {extra_features}
-        </div>
-      </div>
-    </section>
-
-    <section id="privacy" class="privacy-band">
-      <div class="wrap">
-        <h2>Nothing leaves your phone.</h2>
-        <p class="lead">The release APK does not declare the Android internet permission. Even if a bug tried to send data, Android would block it.</p>
-        <div class="two-col">
-          <div class="ruled-item">
-            <h3>What happens to each SMS</h3>
-            <p class="muted">Payment messages are stored in your local SQLite database. Verification codes (OTPs), promotional offers, and personal messages are skipped in memory and never saved.</p>
+        <div class="pair">
+          <div class="pair-words">
+            <h2>{w["reads_h2"]}</h2>
+            <p class="lead">{w["reads_p"]}</p>
           </div>
-          <div class="ruled-item">
-            <h3>Check it yourself</h3>
-            <p class="muted">Open Android Settings &rarr; Apps &rarr; Bengal Ledger &rarr; Permissions (wording differs by phone maker). You will see SMS and no network permission.</p>
-            <ul class="muted" style="padding-left:18px; margin-top:8px;">
-              <li>Android cloud backup and device transfer are disabled in the manifest.</li>
-              {privacy_extra}
+          <div class="reads">
+            <h3 class="label">{w["reads_tested"]}</h3>
+            <ul class="senders senders-four">
+{senders}
+            </ul>
+            <h3 class="label">{w["reads_proving"]}</h3>
+            <dl class="rules">
+{proving}
+            </dl>
+            <h3 class="label">{w["reads_learning"]}</h3>
+            <ul class="senders">
+{learning}
             </ul>
           </div>
         </div>
+        <p class="small independent">{w["independent"]}</p>
       </div>
     </section>
 
-    <section>
+    <section id="install" class="install">
       <div class="wrap">
-        <h2>Messages it reads</h2>
-        <p class="muted">Built-in layouts for the senders below, plus a general reader for a message it has not seen before.</p>
-        {senders_block}
-      </div>
-    </section>
-
-    <section id="install">
-      <div class="wrap">
-        <h2>Install</h2>
-        <div class="steps-grid">
-          <div class="step-card">
-            <h3>1. Get the app</h3>
-            <p class="muted">Download the signed Android APK once published (Android 7 / API 24 or newer).</p>
-          </div>
-          <div class="step-card">
-            <h3>2. Allow SMS access</h3>
-            <p class="muted">On Android 13+, sideloaded apps need "Allow restricted settings" in App Info before turning on SMS.</p>
-          </div>
-          <div class="step-card">
-            <h3>3. Keep your history</h3>
-            <p class="muted">Version 1 ledgers move across automatically in one backup-first transaction when signed with the same key.</p>
+        <div class="head head-install">
+          <h2>{w["install_h2"]}</h2>
+          <div class="install-get">
+          {install_button}
           </div>
         </div>
-        {play_protect_note}
+        <ol class="steps">
+{steps}
+        </ol>
+        <p class="small install-note">{install_note}</p>{play_protect}
       </div>
     </section>
   </main>
 
-  <footer class="site-footer">
-    <div class="wrap footer-row">
-      <div><strong>Bengal Ledger</strong> · <a href="{AUTHOR_URL}">tanziro.com</a> · <a href="{REPO_URL}">Code on GitHub</a></div>
-      <div>All names, balances and sample messages shown on this page are made up.</div>
-    </div>
-  </footer>
-</body>
-</html>
-"""
-    else:
-        hero_lead_bn = (
-            "যাঁদের পেমেন্টের প্রমাণ এসএমএস-এ আসে, তাঁদের জন্য ফোনে থাকা মেসেজ থেকেই তৈরি হিসাবের খাতা। বাংলাদেশে পরীক্ষিত; ভারত, কেনিয়া, নাইজেরিয়া ও দক্ষিণ আফ্রিকায় পড়ে এবং আগে জিজ্ঞেস করে; পাকিস্তান ও ফিলিপাইন শিখছে। কিছুই ফোনের বাইরে যায় না।"
-            if PART_TWO
-            else "আপনার ফোনে থাকা পেমেন্ট এসএমএস থেকেই তৈরি হিসাবের খাতা। ব্যাংক ও মোবাইল ওয়ালেটের মেসেজ পড়ে, প্রতিটি ব্যালেন্স মিলিয়ে দেখে, এবং কখনো ইন্টারনেট অনুমতি চায় না।"
-        )
-        senders_bn = (
-            """
-            <p class="muted"><strong>বাংলাদেশ (পরীক্ষিত):</strong></p>
-            <div class="senders-list">
-              <span class="sender-pill">bKash</span><span class="sender-pill">Nagad</span><span class="sender-pill">Pathao Pay</span><span class="sender-pill">DBBL</span><span class="sender-pill">EBL</span><span class="sender-pill">City Bank and AMEX</span><span class="sender-pill">Al-Arafah</span><span class="sender-pill">Midland</span>
-            </div>
-            <p class="muted" style="margin-top:20px;"><strong>পড়ে, এবং আগে জিজ্ঞেস করে:</strong></p>
-            <div class="senders-list">
-              <span class="sender-pill">ভারত: HDFC Bank, State Bank of India, Axis Bank</span>
-              <span class="sender-pill">কেনিয়া: M-PESA, Airtel Money, KCB, Equity Bank, Co-operative Bank</span>
-              <span class="sender-pill">নাইজেরিয়া: GTBank, Zenith Bank, Moniepoint, OPay</span>
-              <span class="sender-pill">দক্ষিণ আফ্রিকা: FNB, Absa, Capitec</span>
-            </div>
-            <p class="muted" style="margin-top:20px;"><strong>শিখছে:</strong></p>
-            <div class="senders-list">
-              <span class="sender-pill">পাকিস্তান (PKR)</span><span class="sender-pill">ফিলিপাইন (PHP)</span>
-            </div>
-            """
-            if PART_TWO
-            else """
-            <div class="senders-list">
-              <span class="sender-pill">bKash</span><span class="sender-pill">Nagad</span><span class="sender-pill">Pathao Pay</span><span class="sender-pill">DBBL</span><span class="sender-pill">EBL</span><span class="sender-pill">City Bank and AMEX</span><span class="sender-pill">Al-Arafah</span><span class="sender-pill">Midland</span>
-            </div>
-            """
-        )
-
-        return f"""<!DOCTYPE html>
-<html lang="bn">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>বেঙ্গল লেজার — অফলাইন এসএমএস হিসাবের খাতা</title>
-  <link rel="stylesheet" href="style.css">
-</head>
-<body>
-  <header class="bar">
-    <div class="wrap bar-inner">
-      <a class="brand" href="bn.html">
-        <span class="mark" aria-hidden="true"><span></span><span></span><span></span></span>
-        <span>বেঙ্গল লেজার</span>
-      </a>
-      <nav class="nav-links" aria-label="প্রধান মেনু">
-        <a href="#checks">মিল যাচাই</a>
-        <a href="#reports">রিপোর্ট</a>
-        <a href="#privacy">গোপনীয়তা</a>
-        <a href="#install">ইনস্টল</a>
-      </nav>
-      <div class="bar-actions">
-        <a class="btn btn-quiet" href="{other_href}">{other_label}</a>
-        {download_nav}
-      </div>
-    </div>
-  </header>
-
-  <main>
-    <section>
-      <div class="wrap hero-grid">
-        <div>
-          <h1>আপনার পেমেন্ট এসএমএস থেকে এক খাতায় নিখুঁত হিসাব।</h1>
-          <p class="lead">{hero_lead_bn}</p>
-          <div class="hero-actions">{hero_cta}</div>
-          <ul class="facts">
-            <li><span>ইন্টারনেট অনুমতি</span><strong>নেই</strong></li>
-            <li><span>অ্যান্ড্রয়েড সংস্করণ</span><strong>অ্যান্ড্রয়েড ৭ বা নতুন</strong></li>
-            <li><span>ভাষা</span><strong>বাংলা ও ইংরেজি</strong></li>
-            <li><span>এক্সপোর্ট</span><strong>পিডিএফ বা স্প্রেডশিট (CSV)</strong></li>
-            <li><span>সংস্করণ</span><strong>{VERSION}</strong></li>
-          </ul>
-        </div>
-        <div class="hero-phones">
-          <img class="phone-frame" src="img/home.webp" width="412" height="892" alt="বেঙ্গল লেজার হোম স্ক্রিন, মোট ব্যালেন্স ও হিসাবের তালিকা">
-          <img class="phone-frame" src="img/cash-flow-dark.webp" width="412" height="892" alt="ডার্ক মোডে নগদ প্রবাহ রিপোর্ট">
-        </div>
-      </div>
-    </section>
-
-    <section id="checks">
-      <div class="wrap">
-        <h2>মেসেজের ব্যালেন্সই আসল সত্য।</h2>
-        <p class="lead">শুধু আয় থেকে খরচ বাদ দিয়ে অনুমান না করে, বেঙ্গল লেজার প্রতিটি মেসেজের ব্যালেন্স মিলিয়ে দেখে এবং কোথাও না মিললে দেখিয়ে দেয়।</p>
-        <div class="table-wrap">
-          <table class="ledger-table">
-            <thead>
-              <tr>
-                <th>মেসেজ (bKash)</th>
-                <th class="num">থাকার কথা</th>
-                <th class="num">bKash লিখেছে</th>
-                <th class="num">যাচাই</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><span class="kw">Deposit</span> iBanking <span class="kw">Tk 6,000.00</span> · Balance <span class="kw">Tk 8,950.00</span></td>
-                <td class="num">৮,৯৫০.০০</td>
-                <td class="num">৮,৯৫০.০০</td>
-                <td class="num in-text">মিলেছে</td>
-              </tr>
-              <tr>
-                <td><span class="kw">Bill paid</span> Link3 <span class="kw">Tk 1,050.00</span> · Balance <span class="kw">Tk 7,900.00</span></td>
-                <td class="num">৭,৯০০.০০</td>
-                <td class="num">৭,৯০০.০০</td>
-                <td class="num in-text">মিলেছে</td>
-              </tr>
-              <tr>
-                <td><span class="kw">Payment</span> SHWAPNO <span class="kw">Tk 2,717.70</span> · Balance <span class="kw">Tk 5,182.30</span></td>
-                <td class="num">৫,১৮২.৩০</td>
-                <td class="num">৫,১৮২.৩০</td>
-                <td class="num in-text">মিলেছে</td>
-              </tr>
-              <tr class="gap-row">
-                <td><span class="kw">Payment</span> PATHAO <span class="kw">Tk 460.00</span> · Balance <span class="kw">Tk 4,402.30</span></td>
-                <td class="num">৫,১৮২.৩০</td>
-                <td class="num alert-text">৪,৮৬২.৩০ (পেমেন্টের আগে)</td>
-                <td class="num alert-text">&minus;৩২০.০০ অমিল</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <section>
-      <div class="wrap">
-        <h2>নিজের হিসাবে টাকা সরানো খরচ নয়।</h2>
-        <p class="lead">নমুনা ডিসেম্বর মাসে মোট ডেবিট মেসেজ ছিল ৳ ৬২,১৯৬.০০ — কিন্তু এর অর্ধেকেরও কম ছিল আসল খরচ।</p>
-        <div class="bar-card">
-          <div class="subtle">ডিসেম্বরের মোট ডেবিট মেসেজ: ৳ ৬২,১৯৬.০০</div>
-          <div class="stacked-bar" role="img" aria-label="খরচ ৩০,৬৯৬, স্থানান্তর ২৪,০০০, সঞ্চয় ৫,০০০, ধার ২,৫০০">
-            <div class="seg-spent" style="width:49.35%"></div>
-            <div class="seg-moved" style="width:38.59%"></div>
-            <div class="seg-saved" style="width:8.04%"></div>
-            <div class="seg-lent" style="width:4.02%"></div>
-          </div>
-          <div class="bar-legend">
-            <div class="legend-item"><div class="subtle"><span class="legend-dot seg-spent"></span>খরচ</div><strong>৳ ৩০,৬৯৬.০০</strong></div>
-            <div class="legend-item"><div class="subtle"><span class="legend-dot seg-moved"></span>নিজের হিসাবে স্থানান্তর</div><strong>৳ ২৪,০০০.০০</strong></div>
-            <div class="legend-item"><div class="subtle"><span class="legend-dot seg-saved"></span>সঞ্চয় (ডিপিএস)</div><strong>৳ ৫,০০০.০০</strong></div>
-            <div class="legend-item"><div class="subtle"><span class="legend-dot seg-lent"></span>ধার</div><strong>৳ ২,৫০০.০০</strong></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section id="reports">
-      <div class="wrap">
-        <h2>প্রতিটি পয়সা মেলানো রিপোর্ট।</h2>
-        <div class="reports-grid">
-          <div class="report-card">
-            <h3>নগদ প্রবাহ</h3>
-            <p class="muted">শুরুর ব্যালেন্স, আয়, খরচ, সঞ্চয় ও শেষ ব্যালেন্স — প্রতিটি কলাম হুবহু মেলে।</p>
-            <img class="phone-frame" src="img/cash-flow.webp" width="412" height="892" alt="নগদ প্রবাহ রিপোর্ট">
-          </div>
-          <div class="report-card">
-            <h3>খরচ</h3>
-            <p class="muted">গত মাসের একই দিন পর্যন্ত খরচের সাথে তুলনা করুন নির্দিষ্ট, দৈনন্দিন ও অন্যান্য খাতে।</p>
-            <img class="phone-frame" src="img/spending.webp" width="412" height="892" alt="খরচের রিপোর্ট">
-          </div>
-          <div class="report-card">
-            <h3>ধারা</h3>
-            <p class="muted">ছয় মাসের আয় ও খরচের তুলনা এবং পূর্ণ মাসগুলোর গড় সঞ্চয় দেখুন।</p>
-            <img class="phone-frame" src="img/trend.webp" width="412" height="892" alt="মাসিক ধারার রিপোর্ট">
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section id="privacy" class="privacy-band">
-      <div class="wrap">
-        <h2>কোনো তথ্য ফোন থেকে বাইরে যায় না।</h2>
-        <p class="lead">রিলিজ অ্যাপে অ্যান্ড্রয়েডের ইন্টারনেট অনুমতিই নেই। তাই কোনো তথ্য বাইরে পাঠানো সম্ভব নয়।</p>
-        <div class="two-col">
-          <div class="ruled-item">
-            <h3>প্রতিটি মেসেজের কী হয়</h3>
-            <p class="muted">শুধু পেমেন্ট মেসেজ আপনার ফোনের লোকাল ডেটাবেসে থাকে। কোড (OTP), অফার ও ব্যক্তিগত মেসেজ কখনো সংরক্ষণ হয় না।</p>
-          </div>
-          <div class="ruled-item">
-            <h3>নিজেই যাচাই করুন</h3>
-            <p class="muted">অ্যান্ড্রয়েড সেটিংস &rarr; অ্যাপস &rarr; বেঙ্গল লেজার &rarr; অনুমতি (ফোনভেদে নাম আলাদা হতে পারে) খুললেই দেখবেন কোনো নেটওয়ার্ক অনুমতি নেই।</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section>
-      <div class="wrap">
-        <h2>যেসব মেসেজ পড়ে</h2>
-        {senders_bn}
-      </div>
-    </section>
-
-    <section id="install">
-      <div class="wrap">
-        <h2>ইনস্টল</h2>
-        <div class="steps-grid">
-          <div class="step-card"><h3>১. অ্যাপ নামান</h3><p class="muted">প্রকাশিত হলে স্বাক্ষরিত APK নামান (অ্যান্ড্রয়েড ৭ বা নতুন)।</p></div>
-          <div class="step-card"><h3>২. এসএমএস অনুমতি দিন</h3><p class="muted">অ্যান্ড্রয়েড ১৩+ ফোনে অ্যাপ ইনফো থেকে সীমিত সেটিংস চালু করে এসএমএস দিন।</p></div>
-          <div class="step-card"><h3>৩. পুরোনো হিসাব আনুন</h3><p class="muted">একই কী দিয়ে স্বাক্ষরিত হলে সংস্করণ ১-এর হিসাব স্বয়ংক্রিয়ভাবে চলে আসে।</p></div>
-        </div>
-        {play_protect_note}
-      </div>
-    </section>
-  </main>
-
-  <footer class="site-footer">
-    <div class="wrap footer-row">
-      <div><strong>বেঙ্গল লেজার</strong> · <a href="{AUTHOR_URL}">tanziro.com</a> · <a href="{REPO_URL}">GitHub-এ কোড</a></div>
-      <div>এই পাতায় দেখানো সব নাম, ব্যালেন্স ও নমুনা মেসেজ কাল্পনিক।</div>
+  <footer class="foot">
+    <div class="wrap foot-row">
+      <p class="foot-main">{MARK}<span>{foot}</span></p>
+      <p class="foot-code">{foot_code}</p>
+      <p class="foot-note">{w["foot_note"]}</p>
     </div>
   </footer>
 </body>

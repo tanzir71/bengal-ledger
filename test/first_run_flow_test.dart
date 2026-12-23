@@ -10,9 +10,11 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'package:bengal_ledger/app/format.dart';
 import 'package:bengal_ledger/app/ledger_store.dart';
 import 'package:bengal_ledger/data/inbox_sync.dart';
 import 'package:bengal_ledger/data/ledger_database.dart';
+import 'package:bengal_ledger/data/migration.dart';
 import 'package:bengal_ledger/data/models.dart';
 import 'package:bengal_ledger/data/repositories.dart';
 import 'package:bengal_ledger/main.dart';
@@ -23,12 +25,17 @@ import 'package:bengal_ledger/platform/sms_access.dart';
 import 'package:bengal_ledger/screens/add_entry_screen.dart';
 import 'package:bengal_ledger/screens/first_run_screen.dart';
 import 'package:bengal_ledger/screens/home_screen.dart';
+import 'package:bengal_ledger/screens/ledger_screen.dart';
+import 'package:bengal_ledger/screens/review_screen.dart';
 import 'package:bengal_ledger/screens/settings_screen.dart';
 import 'package:bengal_ledger/screens/sms_blocked_screen.dart';
 import 'package:bengal_ledger/screens/statement_import_screen.dart';
 import 'package:bengal_ledger/screens/what_app_can_do_screen.dart';
 import 'package:bengal_ledger/screens/what_it_found_screen.dart';
 import 'package:bengal_ledger/screens/where_you_bank_screen.dart';
+import 'package:bengal_ledger/widgets/parts.dart';
+
+import 'support/version1_ledger.dart';
 
 Map<String, dynamic> _json(String path) =>
     jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>;
@@ -952,6 +959,309 @@ void main() {
         () => find.byType(AddEntryScreen).evaluate().isNotEmpty,
       );
       expect(find.byType(AddEntryScreen), findsOneWidget);
+    });
+  });
+
+  // `03`, "Moving version 1 data": what a person who updates from version 1
+  // sees. The file is written as version 1 wrote it and opened by the app.
+  group('A ledger kept by version 1, on screen', () {
+    late Directory dir;
+    final december = [
+      ...(demo['messages'] as List).cast<Map<String, dynamic>>(),
+      // Version 1 kept these two as spending. See fault 4 in `01`.
+      ...(demo['mustBeIgnored'] as List).cast<Map<String, dynamic>>(),
+    ];
+
+    setUp(() {
+      dir = Directory.systemTemp.createTempSync('bl_v1_screen_');
+    });
+    tearDown(() {
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+
+    /// The app on a phone that had version 1, with the ledger it kept. The
+    /// inbox still holds every message, to the millisecond.
+    Future<LedgerStore> updated(
+      WidgetTester tester,
+      List<Map<String, Object?>> rows, {
+      List<Map<String, dynamic>> inInbox = const [],
+    }) async {
+      final store = LedgerStore();
+      await tester.runAsync(() async {
+        final path = await writeVersion4File(dir, rows);
+        final ldb = await LedgerDatabase.openAtPath(path);
+        await LedgerRepositories(ldb).settings.put('demo_now_ms', '$nowMs');
+        await store.init(
+          demo: false,
+          databaseOverride: ldb,
+          inboxSource: FakeInboxSource([
+            for (final m in inInbox)
+              InboxSms(
+                sender: m['sender'] as String,
+                body: m['body'] as String,
+                receivedAtMs: _ms(m['at'] as String) + 437,
+              ),
+          ]),
+          smsAccess: FakeSmsAccess(SmsAccessState.granted),
+        );
+      });
+      addTearDown(() => tester.runAsync(store.disposeStore));
+      return store;
+    }
+
+    Future<void> show(WidgetTester tester, LedgerStore store) async {
+      await tester.pumpWidget(BengalLedgerApp(
+        store: store,
+        incoming: FakeIncomingSource(),
+        proofSource: FakeProofSource.demo,
+      ));
+      await _until(tester, () => !store.reloading && !store.readingInbox);
+    }
+
+    const line = '4 entries are now counted as your own money moving, '
+        '1 as a refund, 1 as money going the other way';
+
+    testWidgets(
+        'Home says once what the update changed, and the line opens those entries',
+        (tester) async {
+      tester.view.physicalSize = const Size(412, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final store = await updated(
+        tester,
+        [for (final m in december) asVersion1Kept(m)],
+        inInbox: december,
+      );
+      final before = store.entries.length;
+      final changed = store.updateNotice!.entryIds;
+      expect(changed, hasLength(6));
+
+      await show(tester, store);
+      // Straight to Home: a ledger that was kept before has had its first run.
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byType(FirstRunScreen), findsNothing);
+      // The inbox was read on the way in, and no message was booked twice.
+      expect(store.entries.length, before);
+      expect(store.messages.length, december.length);
+      expect(store.reviewItems, isEmpty);
+      // What moved between the user's own accounts is the fixture's, now
+      // that version 1's rows are read as they should be.
+      expect(
+        store.entries
+            .where((e) => e.kind == EntryKind.move)
+            .fold<int>(0, (sum, e) => sum + e.amountMinor),
+        expected['movedMinor'],
+      );
+
+      expect(find.text(line), findsOneWidget);
+      await tester.tap(find.text(line));
+      await _until(
+        tester,
+        () => find.byType(LedgerScreen).evaluate().isNotEmpty,
+      );
+      // The ledger shows those entries and no others, whatever their month.
+      expect(find.byType(EntryRow), findsNWidgets(changed.length));
+      final titles = {
+        for (final row in tester.widgetList<EntryRow>(find.byType(EntryRow)))
+          row.title,
+      };
+      expect(titles, isNot(contains('CHALDAL')));
+
+      // Back on Home the line is gone, and it does not come back.
+      tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.text(line), findsNothing);
+      await tester.runAsync(() async {
+        expect(
+          await store.repos!.settings.get('v4_notice_seen'),
+          '1',
+        );
+      });
+    });
+
+    testWidgets('the line is not shown a second time the app opens',
+        (tester) async {
+      _phone(tester);
+      final rows = [for (final m in december) asVersion1Kept(m)];
+      late String path;
+      final first = LedgerStore();
+      await tester.runAsync(() async {
+        path = await writeVersion4File(dir, rows);
+        final ldb = await LedgerDatabase.openAtPath(path);
+        await LedgerRepositories(ldb).settings.put('demo_now_ms', '$nowMs');
+        await first.init(
+          demo: false,
+          databaseOverride: ldb,
+          inboxSource: FakeInboxSource(const []),
+          smsAccess: FakeSmsAccess(SmsAccessState.granted),
+        );
+      });
+      await show(tester, first);
+      expect(find.text(line), findsOneWidget);
+      // Shown, and not tapped. The app is closed.
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(first.disposeStore);
+
+      final second = LedgerStore();
+      await tester.runAsync(() async {
+        final ldb = await LedgerDatabase.openAtPath(path);
+        await second.init(
+          demo: false,
+          databaseOverride: ldb,
+          inboxSource: FakeInboxSource(const []),
+          smsAccess: FakeSmsAccess(SmsAccessState.granted),
+        );
+      });
+      addTearDown(() => tester.runAsync(second.disposeStore));
+      expect(second.updateNotice, isNull);
+      await show(tester, second);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.text(line), findsNothing);
+    });
+
+    /// One row whose amount version 1 kept as 7,187.30, where the message
+    /// says 780.00.
+    Map<String, dynamic> pathao() =>
+        december.firstWhere((m) => (m['body'] as String).contains('PATHAO'));
+    List<Map<String, Object?>> oneRowWithAnotherAmount() =>
+        [asVersion1Kept(pathao())..['amount'] = 7187.3];
+
+    testWidgets(
+        'an amount the new reader reads differently is asked about with both amounts, and "Yes" keeps the old one',
+        (tester) async {
+      _phone(tester);
+      final store = await updated(tester, oneRowWithAnotherAmount());
+      await show(tester, store);
+      String money(int minor) =>
+          LedgerFormat.money(minor, pack: store.primaryPack);
+
+      expect(store.entries.single.amountMinor, 718730);
+      await tester.tap(find.text('1 message needs a quick look'));
+      await _until(
+        tester,
+        () => find.byType(ReviewScreen).evaluate().isNotEmpty,
+      );
+      expect(find.text('Is this right?'), findsOneWidget);
+      expect(
+        find.text(
+          'Your old ledger has ${money(718730)} for this message. '
+          'The app now reads ${money(78000)}. '
+          'The old amount is counted until you say.',
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Yes, count it'));
+      await _until(tester, () => store.reviewItems.isEmpty && !store.reloading);
+      final entry = store.entries.single;
+      expect(entry.amountMinor, 718730);
+      expect(entry.source, EntrySource.old);
+      expect(store.messages.single.state, MessageState.booked);
+    });
+
+    testWidgets(
+        '"Change" opens the old amount to be put right, and the answer changes the one entry',
+        (tester) async {
+      _phone(tester);
+      final store = await updated(tester, oneRowWithAnotherAmount());
+      await show(tester, store);
+      final id = store.entries.single.id;
+      String money(int minor) =>
+          LedgerFormat.money(minor, pack: store.primaryPack);
+
+      await tester.tap(find.text('1 message needs a quick look'));
+      await _until(
+        tester,
+        () => find.byType(ReviewScreen).evaluate().isNotEmpty,
+      );
+      await tester.tap(find.text('Change'));
+      await tester.pumpAndSettle();
+
+      // The amount is filled in with what the old ledger has. It is the
+      // balance the message prints, which is how version 1 came by it, so
+      // the balance field under it holds the same figure.
+      final sameFigure = find.byWidgetPredicate(
+        (w) => w is EditableText && w.controller.text == money(718730),
+      );
+      expect(sameFigure, findsNWidgets(2));
+      final amount = sameFigure.first;
+      await tester.enterText(amount, '780.00');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await _until(tester, () => store.reviewItems.isEmpty && !store.reloading);
+
+      final entry = store.entries.single;
+      expect(entry.id, id);
+      expect(entry.amountMinor, 78000);
+      expect(entry.kind, EntryKind.spend);
+      expect(entry.source, EntrySource.sms);
+    });
+
+    testWidgets(
+        'a ledger this version cannot read is said to be safe, is left as it was, and can be exported',
+        (tester) async {
+      _phone(tester);
+      late String path;
+      late List<int> fileBefore;
+      final store = LedgerStore();
+      await tester.runAsync(() async {
+        // A file with version 4's number whose rows are not version 4's:
+        // the update cannot read it and throws.
+        path = await writeVersion4File(
+          dir,
+          [
+            {'amount': 780.0},
+          ],
+          transactionsTable: 'CREATE TABLE transactions('
+              'id INTEGER PRIMARY KEY AUTOINCREMENT, amount REAL)',
+        );
+        fileBefore = File(path).readAsBytesSync();
+        await store.init(demo: false, databasePath: path);
+      });
+      addTearDown(() => tester.runAsync(store.disposeStore));
+      expect(store.ready, isTrue);
+      expect(store.oldLedgerUnread, isTrue);
+
+      final saved = <(String, List<int>)>[];
+      await tester.pumpWidget(BengalLedgerApp(
+        store: store,
+        incoming: FakeIncomingSource(),
+        proofSource: FakeProofSource.demo,
+        saveOldLedger: (name, bytes) async {
+          saved.add((name, bytes));
+          return true;
+        },
+      ));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Your old ledger is safe. This update could not read it.'),
+        findsOneWidget,
+      );
+      expect(find.byType(HomeScreen), findsNothing);
+      expect(find.byType(FirstRunScreen), findsNothing);
+
+      await tester.tap(find.text('Export it'));
+      await _until(tester, () => saved.isNotEmpty);
+      expect(saved.single.$1, endsWith('.db'));
+      expect(saved.single.$2, fileBefore);
+      expect(find.text('Your old ledger was saved'), findsOneWidget);
+
+      // The file is as it was: still version 4, with its row.
+      await tester.runAsync(() async {
+        expect(File(path).readAsBytesSync(), fileBefore);
+        expect(await storedSchemaVersion(path), 4);
+        final db = await databaseFactoryFfi.openDatabase(
+          path,
+          options: OpenDatabaseOptions(readOnly: true),
+        );
+        try {
+          expect(await db.query('transactions'), hasLength(1));
+        } finally {
+          await db.close();
+        }
+      });
     });
   });
 }
