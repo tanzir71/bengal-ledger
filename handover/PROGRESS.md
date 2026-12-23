@@ -22,7 +22,7 @@ Next action: none for the agent. Every milestone is done. What is left is under
 | M7 Reports, search, statement | done | ded5bfa | 60 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=60 (min=55); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` | Built pure-Dart `lib/ledger/reports.dart` and `lib/ledger/search.dart`, `lib/files/statement_export.dart` (CSV with UTF-8 BOM + formula-injection escape + Kotlin `PdfDocument`/`StaticLayout` Bangla PDF channel in `MainActivity.kt`), and screens 14/20/21/23 (`reports_screen.dart`), 15 (`search_screen.dart`), and 16 (`statement_screen.dart`). Verified both Cash flow columns close, bridge closes, groups equal Spent and match `expect`, `sameDaysLastMonth`, `months`, `averageLeftMinor`/`Percent`, empty month, 31st vs 30-day month, `searchPathaoOver300`, CSV `=1+1` escape, Bangla PDF text, and 6 goldens (`14`, `15`, `16`, `20`, `21`, `23`). |
 | M8 Your data | done | 865d7cc | 64 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=64 (min=60); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` | Added `cryptography` (`2.9.0`), `local_auth` (`3.0.4`), `file_picker` (`13.6.3`), `share_plus` (`13.3.1`); stripped deprecated `USE_FINGERPRINT` in `src/release/AndroidManifest.xml`; added `kotlin.incremental=false` in `android/gradle.properties` for Windows cross-drive pub cache compilation. Built `.bledger` Argon2id + AES-256-GCM + gzip backup/atomic restore (`lib/files/backup_service.dart`), `SecurityService` (`FLAG_SECURE` + `local_auth`), Screen 17 (`settings_screen.dart`) with Accounts, What it has learned, Deleted entries (restore + Clear deleted), Backup/Restore dialogs (with forgotten-passphrase warning), and `LockScreen`. Removed replaced v1 legacy files. Verified round-trip backup totals, wrong passphrase, truncated file, future format version refusal, deleted fingerprint retention, and Screen 17 golden. |
 | M9 Bangla, dark, release | done | af2806e | 69 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=69 (min=64); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` | Bumped `pubspec.yaml` to `2.0.0+4`, rewrote `README.md` for v2.0.0, added `test/m9_bangla_dark_release_test.dart` verifying 100% en/bn string parity + cash `"হাতে"` + no forbidden words, WCAG AA contrast across light & dark token pairs, 20,000 synthetic messages parsed in < 30s (< 1s actual), lazy `ListView.builder` scrolling on 1,000 entries, and all 23 Part One goldens (`01`–`23`, adding `18_home_bangla.png` and `19_home_dark.png`). Release signing & GitHub release `v2.0.0`: not run (`android/key.properties` absent; left under "Not done, needs a person", no debug build published). |
-| M10 Landing page | done | bd973dc | 72 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=72 (min=69); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` | Built static `docs/` (`index.html`, `bn.html`, `style.css`, `.nojekyll`, `build.py` with `RELEASED = False`, `PLAY_URL = ""`, subsetted WOFF2 Anek Bangla fonts + `OFL.txt`, WebP phone screens converted from M9 goldens, HTML check table + December debit breakdown bar). Verified with `test/site_test.dart` (zero external http/https resource loads, all local asset targets exist, no download button while `RELEASED` is false). All claims-table rows verified against tests/APK (`INTERNET` absent, `minSdk=24`, 8 BD senders tested, PDF+CSV, Bangla parity, v1 migration). Browser checks at 1440, 768 and 390: run in M18, after the page was rebuilt to the pictures. See "The landing page, rebuilt to its pictures" below. Turning on GitHub Pages listed under "Not done, needs a person". |
+| M10 Landing page | done | bd973dc | 72 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=72 (min=69); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` | Built static `docs/` (`index.html`, `bn.html`, `style.css`, `.nojekyll`, `build.py` with `RELEASED = False`, `PLAY_URL = ""`, subsetted WOFF2 Anek Bangla fonts + `OFL.txt`, WebP phone screens converted from M9 goldens, HTML check table + December debit breakdown bar). Verified with `test/site_test.dart` (zero external http/https resource loads, all local asset targets exist, no download button while `RELEASED` is false). All claims-table rows verified against tests/APK (`INTERNET` absent, `minSdk=24`, 8 BD senders tested, PDF+CSV, Bangla parity, v1 migration). Browser checks at 1440, 768 and 390: run in M18, after the page was rebuilt to the pictures. See "The landing page, rebuilt to its pictures" below. GitHub Pages was switched on by the owner on 23 December 2026. See "The live page: its folder, and a favicon" below. |
 
 ## Part two, version 2.1.0
 
@@ -35,7 +35,7 @@ Next action: none for the agent. Every milestone is done. What is left is under
 | M15 Savings, credit, work | done | 553e051 | 96 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=96 (min=93); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` | Wired `savings` ("Put away") and `credit` ("You owe", including Fuliza shared-reference borrow + access fee + repayment) and `work`/`personal` purse accounts (`Pochi`) through `entryDeltaForAccount`, `InboxSyncService`, `LedgerStore` (`putAwayMinor`, `creditOwedMinor`), Home, Ledger, and Reports chips. `test/m15_savings_credit_work_test.dart` verifies every single key of `markets.json` `kenyaWeek.expect`, Fuliza 2 entries with shared reference `UL21GH78IJ`, purse chip identities (`All == no chips`, `Personal + Work == All`), and Screen 31 golden (`31_home_kenya.png`). |
 | M16 Worth a look | done | adca30a | 100 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=100 (min=96); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` | Built pure-Dart `lib/ledger/questions.dart` (`charge_higher` with all 4 conditions + usual fee formula, `paid_twice` within 10 min keeping both entries, `price_changed` after 3+ equal amounts, and provider message text builder containing only provider, refs, times, and amount), and Screen 30 (`question_screen.dart` covering Paid twice + Charge higher + Price changed siblings). `test/m16_worth_a_look_test.dart` verifies `cases.json` `chargeCheck`, `paidTwice`, `priceChange`, zero questions on demo month & Kenya week, tiered small-payment quiet rule, provider text isolation, and Screen 30 golden (`30_paid_twice.png`). |
 | M17 The year, and days covered | done | eaf91bd | 104 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=104 (min=100); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` | Built Screen 29 (`lib/screens/year_screen.dart` with fiscal year chips, single-column reconciled statement, "Balance on any date" screen `BalanceOnDateScreen`, tax disclaimer, Spreadsheet/PDF buttons), wired Year row from Trend and `daysCovered` onto Coming up (13) and Trend (21). `test/m17_year_days_covered_test.dart` verifies `demo-month.json` `expect.year` (rows add up to `closingMinor`), `expect.balanceOn` (`2026-09-30` & `2026-11-30`), `expect.daysCovered` (45 days), fiscal year starts for all 7 countries, 2-month vs 3-month days-covered threshold, and Screen 29 golden (`29_year.png`). |
-| M18 What this app can do, and release | done | d9b916d, a73eac8, ed52d01, b5e5860, 522cfc9, fc2355b | 227 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=227 (min=227); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` / `flutter build appbundle --release`: `Built build\app\outputs\bundle\release\app-release.aab (136.1MB)` | Screen 28 (`what_app_can_do_screen.dart`) reads the permission list and the signature through `lib/platform/proof_source.dart` each time it opens. `test/m18_proof_release_test.dart` uses the fake source: the screen lists what the fake returns, shows an unknown permission by its own name, says the app can use the internet only when `INTERNET` is in the list, and its counts equal the counters in `settings`. Goldens 24 to 31 are in `test/goldens/`. Version `2.1.0+5`. README, `docs/` and `play/listing.md` written as `07` says, with `RELEASED = False` and `PLAY_URL = ""`. No release was published: `android/key.properties` is absent, so the APK and the bundle are signed with the debug key. M18 was done by a second executor, which also checked M0 to M17 against the handover and changed a good deal. See "M18: what was found and changed" below. |
+| M18 What this app can do, and release | done | d9b916d, a73eac8, ed52d01, b5e5860, 522cfc9, fc2355b | 228 | `APK permissions: android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` / `VERIFY PASS: analyze=ok; tests=228 (min=228); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS, android.permission.USE_BIOMETRIC, bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION]; fixtures=ok; afterPush=skipped (no -AfterPush)` / `flutter build appbundle --release`: `Built build\app\outputs\bundle\release\app-release.aab (136.1MB)` | Screen 28 (`what_app_can_do_screen.dart`) reads the permission list and the signature through `lib/platform/proof_source.dart` each time it opens. `test/m18_proof_release_test.dart` uses the fake source: the screen lists what the fake returns, shows an unknown permission by its own name, says the app can use the internet only when `INTERNET` is in the list, and its counts equal the counters in `settings`. Goldens 24 to 31 are in `test/goldens/`. Version `2.1.0+5`. README, `docs/` and `play/listing.md` written as `07` says, with `RELEASED = False` and `PLAY_URL = ""`. No release was published: `android/key.properties` is absent, so the APK and the bundle are signed with the debug key. M18 was done by a second executor, which also checked M0 to M17 against the handover and changed a good deal. See "M18: what was found and changed" below. |
 
 ## M18: what was found and changed
 M18 was done by a second executor after the first ran out of usage. Before
@@ -357,6 +357,41 @@ Checked in the desktop app's built-in browser, from the files in `docs/`:
   out from the stylesheet is at least 4.62 to 1 in the light set and 6.25 to
   1 in the dark set and the privacy band.
 
+### The live page: its folder, and a favicon
+On 23 December 2026 the owner made the repo public and switched on GitHub
+Pages, then said the page looked wrong there, and that it had no favicon.
+- The folder. Pages was publishing `main` from `/`, not from `/docs`. The
+  address `https://tanzir71.github.io/bengal-ledger/` showed `README.md` in
+  GitHub's default theme, and the landing page was one level down, at
+  `/docs/`, where it drew as built. Nothing in `docs/` was at fault. With the
+  owner's OK, given when asked, the Pages source was set to `main`, `/docs`
+  through the GitHub CLI and a build was asked for. The address then answered
+  with the page's own title, and `style.css` beside it answered 200.
+- The favicon. `07` and its two pictures draw none, so it is the app's mark,
+  the block with three bars that stands in the page's top bar. `build.py`
+  makes three files from the mark's own bars and from the ink and canvas of
+  `tokens.json`: `favicon.svg`, which turns the other way round when the
+  browser is dark, as the mark on the page does. `favicon.png`, 48 by 48, for
+  browsers that take no SVG. `apple-touch-icon.png`, 180 by 180, with the
+  canvas behind it. Both pages link the three with no leading slash, because
+  the page is served under the repo's name. One more test in
+  `test/site_test.dart`, 11 now: the three links are in both heads, the two
+  PNG files have their sizes, and the SVG has the mark's bars, the tokens'
+  colours, no script and nothing fetched.
+
+Checked on the live site in the desktop app's built-in browser, which
+follows the app's dark setting for pages it loads from the web. The first
+two were done at `/docs/`, before the folder was changed, and the third at
+the address itself, after it:
+- `index.html` at 1440 wide in the dark set, top to foot: both fonts and all
+  five pictures came from the site, the body did not scroll sideways, no
+  target was under 44 px, and the lowest contrast of any text against what
+  is behind it, worked out from the page as drawn, was 6.25 to 1.
+- `bn.html` at 390 wide in the dark set: the same four checks, with the same
+  results.
+- `index.html` at 1440 wide in the light set: the same checks. The lowest
+  contrast was 4.62 to 1. Only the top of the page was looked at by eye.
+
 ### Two tests brought on screen
 - M5: "I spent it" and "I moved it" on screen 09 were tested by writing the
   entry to the database. Two tests in `test/m5_balance_check_test.dart` now
@@ -376,12 +411,9 @@ in Bangla, version 1 data read again, the purse chips tapped on screen, and
 the two gap answers saved on screen 10. Each has its section above.
 
 ### Checks not run
-- The landing page in a browser that follows a dark setting. The built-in
-  browser draws local files light, so the `prefers-color-scheme` rule did
-  not fire. The dark values of `style.css` were set on the page by hand and
-  looked at 1440 wide: the hero, the table, the bar and the privacy band read
-  well. The page was not opened in a second browser, on a phone or with a
-  screen reader.
+- The landing page was not opened in a second browser, on a phone or with
+  a screen reader. The dark setting, which stood here, was checked on the
+  live site: see "The live page: its folder, and a favicon".
 - A phone. Nothing here was run on a device or an emulator. The Kotlin
   channels (the PDF, the proof source, the messages app) compile in the
   release build and are tested through fakes only.
@@ -419,6 +451,16 @@ the two gap answers saved on screen 10. Each has its section above.
   bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION];
   fixtures=ok; afterPush=ok`. The commit after it changes this file only, to
   record that line and the commit's id.
+- The gate on the tree with the favicon failed once at step 2. One test
+  failed: `test/ingest_speed_test.dart` took 44929 ms against its limit of
+  30000. Another program, a video render that this work did not start, held
+  the processor at 100 per cent. Run alone under that load the test took
+  17021 ms. Nothing was changed for it. Once the render had ended the gate
+  passed, with that test at 20010 ms: `VERIFY PASS: analyze=ok; tests=228
+  (min=228); apk=ok; zipalign=ok; perms=[android.permission.READ_SMS,
+  android.permission.USE_BIOMETRIC,
+  bengalledger.offline.sms.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION];
+  fixtures=ok; afterPush=skipped (no -AfterPush)`.
 - The statement screen's file picker, the share sheet and the inbox are the
   phone's own. Tests reach them through fakes or stop at their edge.
 
@@ -439,7 +481,6 @@ the two gap answers saved on screen 10. Each has its section above.
 - The build warns that Flutter will soon stop supporting Kotlin 2.4.10 and
   asks for 2.4.20 or newer. It is a warning, not an error, so the version was
   left alone.
-- Making the repo public, then switching on GitHub Pages from `main`, `/docs`.
 - A release with the signed `bengal-ledger.apk`, then `RELEASED` in `docs/build.py`.
 - `bn.html`: a read by a Bangla speaker. All of its wording was written new
   in M18. The same reader should see the Bangla strings added in M18: the

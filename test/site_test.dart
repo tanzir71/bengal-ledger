@@ -57,6 +57,13 @@ int _minor(String shown) {
   return ((b[26] | b[27] << 8) & 0x3FFF, (b[28] | b[29] << 8) & 0x3FFF);
 }
 
+/// The width and height a PNG file says it has.
+(int, int) _pngSize(Uint8List b) {
+  expect(b.sublist(1, 4), 'PNG'.codeUnits);
+  int be(int at) => b[at] << 24 | b[at + 1] << 16 | b[at + 2] << 8 | b[at + 3];
+  return (be(16), be(20));
+}
+
 void main() {
   group('M10: Landing page (docs/)', () {
     test('docs/ files load nothing from http or https', () {
@@ -355,6 +362,70 @@ void main() {
       expect(RegExp('tested', caseSensitive: false).hasMatch(words), isTrue);
       expect(words, contains('Reads, and asks first'));
       expect(words, contains('Learning'));
+    });
+
+    // `07` draws no favicon. The owner asked for one once the page was live,
+    // so it is the app's own mark: the block and its three bars.
+    test('Both pages name a favicon, and its files are in docs/', () {
+      for (final page in [en, bn]) {
+        final head = page.substring(0, page.indexOf('</head>'));
+        // No leading slash: the page is served under the repo's name.
+        expect(
+          head,
+          contains(
+            '<link rel="icon" href="favicon.png" type="image/png" sizes="48x48">',
+          ),
+        );
+        expect(
+          head,
+          contains('<link rel="icon" href="favicon.svg" type="image/svg+xml">'),
+        );
+        expect(
+          head,
+          contains('<link rel="apple-touch-icon" href="apple-touch-icon.png">'),
+        );
+      }
+      expect(_pngSize(File('docs/favicon.png').readAsBytesSync()), (48, 48));
+      expect(
+        _pngSize(File('docs/apple-touch-icon.png').readAsBytesSync()),
+        (180, 180),
+      );
+
+      final svg = File('docs/favicon.svg').readAsStringSync();
+      expect(svg, contains('viewBox="0 0 28 28"'));
+      // Nothing is fetched and nothing runs.
+      expect(svg.contains('<script'), isFalse);
+      expect(RegExp(r'(?:href|src)\s*=|url\(').hasMatch(svg), isFalse);
+
+      // The bars are the page's own mark, one unit lower: 28 by 26 in a square.
+      List<(num, num, num, num)> rects(String drawing) => [
+            for (final m in RegExp(r'<rect\b[^>]*>').allMatches(drawing))
+              (
+                num.parse(RegExp(r'\bx="([^"]+)"').firstMatch(m[0]!)?[1] ?? '0'),
+                num.parse(RegExp(r'\by="([^"]+)"').firstMatch(m[0]!)?[1] ?? '0'),
+                num.parse(RegExp(r'\bwidth="([^"]+)"').firstMatch(m[0]!)![1]!),
+                num.parse(RegExp(r'\bheight="([^"]+)"').firstMatch(m[0]!)![1]!),
+              ),
+          ];
+      final mark = RegExp(r'<svg class="mark".*?</svg>', dotAll: true)
+          .firstMatch(en)!
+          .group(0)!;
+      expect(rects(mark), hasLength(4));
+      expect(rects(svg), [
+        for (final (x, y, w, h) in rects(mark)) (x, y + 1, w, h),
+      ]);
+
+      // Ink on canvas, and the other way round where the browser is dark.
+      final colour = (jsonDecode(
+        File('handover/data/tokens.json').readAsStringSync(),
+      ) as Map<String, dynamic>)['colour'] as Map<String, dynamic>;
+      final light = svg.split('prefers-color-scheme').first;
+      final dark = svg.split('prefers-color-scheme').last;
+      expect(svg.split('prefers-color-scheme'), hasLength(2));
+      for (final name in ['ink', 'canvas']) {
+        expect(light, contains(colour[name]['light'] as String));
+        expect(dark, contains(colour[name]['dark'] as String));
+      }
     });
 
     test('The page says nothing it may not say', () {

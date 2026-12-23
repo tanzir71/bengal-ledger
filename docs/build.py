@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Builds docs/index.html and docs/bn.html, the cut-down WOFF2 fonts and the
-WebP phone pictures.
+"""Builds docs/index.html and docs/bn.html, the cut-down WOFF2 fonts, the
+WebP phone pictures and the favicon.
 
 The page follows handover/07-landing-page.md and the two pictures in
 handover/landing/: their words, their order and their layout. The figures of
@@ -15,7 +15,7 @@ Set PLAY_URL only once the Google Play listing is live. Only the owner does.
 import json
 from pathlib import Path
 import shutil
-from PIL import Image
+from PIL import Image, ImageDraw
 from fontTools.subset import main as subset_main
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -368,14 +368,69 @@ WORDS = {
     },
 }
 
+# The mark is the app's icon: a block of 28 by 26 with three bars. Each bar is
+# (x, y, width) and is 3 high.
+MARK_BARS = ((4, 5, 20), (4, 11.5, 15), (4, 18, 22))
+
 MARK = (
     '<svg class="mark" viewBox="0 0 28 26" aria-hidden="true" focusable="false">'
     '<rect class="mark-back" width="28" height="26"/>'
-    '<rect class="mark-line" x="4" y="5" width="20" height="3"/>'
-    '<rect class="mark-line" x="4" y="11.5" width="15" height="3"/>'
-    '<rect class="mark-line" x="4" y="18" width="22" height="3"/>'
-    "</svg>"
+    + "".join(
+        f'<rect class="mark-line" x="{x}" y="{y}" width="{w}" height="3"/>'
+        for x, y, w in MARK_BARS
+    )
+    + "</svg>"
 )
+
+
+def build_icons() -> None:
+    """The favicon. handover/07 draws none, so it is the mark in a square.
+
+    favicon.svg turns to ink on canvas the other way round when the browser
+    is dark, as the mark on the page does. The two PNG files are for browsers
+    and home screens that take no SVG.
+    """
+    tokens = json.loads((ROOT / "handover" / "data" / "tokens.json").read_text(encoding="utf-8"))
+    ink, canvas = tokens["colour"]["ink"], tokens["colour"]["canvas"]
+
+    bars = "".join(
+        f'<rect class="l" x="{x}" y="{y + 1}" width="{w}" height="3"/>' for x, y, w in MARK_BARS
+    )
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28">'
+        f'<style>.b{{fill:{ink["light"]}}}.l{{fill:{canvas["light"]}}}'
+        f'@media (prefers-color-scheme:dark){{.b{{fill:{ink["dark"]}}}.l{{fill:{canvas["dark"]}}}}}'
+        "</style>"
+        '<rect class="b" y="1" width="28" height="26"/>'
+        f"{bars}</svg>\n"
+    )
+    (DOCS / "favicon.svg").write_text(svg, encoding="utf-8", newline="\n")
+
+    def draw(size: int, mark_width: float, back=None) -> Image.Image:
+        """The mark, mark_width wide, in the middle of a square of size."""
+        big = 8  # drawn large and scaled down, so that the edges are smooth
+        side = size * big
+        unit = mark_width * big / 28
+        left = (side - 28 * unit) / 2
+        top = (side - 26 * unit) / 2
+        im = Image.new("RGBA", (side, side), back or (0, 0, 0, 0))
+        pen = ImageDraw.Draw(im)
+        pen.rectangle(
+            [left, top, left + 28 * unit - 1, top + 26 * unit - 1], fill=ink["light"]
+        )
+        for x, y, w in MARK_BARS:
+            pen.rectangle(
+                [left + x * unit, top + y * unit, left + (x + w) * unit - 1, top + (y + 3) * unit - 1],
+                fill=canvas["light"],
+            )
+        return im.resize((size, size), Image.LANCZOS)
+
+    draw(48, 48).save(DOCS / "favicon.png", format="PNG", optimize=True)
+    # A home screen shows no see-through corners, so this one has the canvas
+    # behind it and the mark at the size it has in the app's icon.
+    draw(180, 108, canvas["light"]).convert("RGB").save(
+        DOCS / "apple-touch-icon.png", format="PNG", optimize=True
+    )
 
 
 def _check(label: str) -> str:
@@ -554,6 +609,9 @@ def render_page(lang: str) -> str:
   <meta name="color-scheme" content="light dark">
   <title>{w["title"]}</title>
   <meta name="description" content="{w["description"]}">
+  <link rel="icon" href="favicon.png" type="image/png" sizes="48x48">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body id="top">
@@ -719,6 +777,7 @@ def render_page(lang: str) -> str:
 def main() -> None:
     build_fonts()
     build_images()
+    build_icons()
     (DOCS / "index.html").write_text(render_page("en"), encoding="utf-8")
     (DOCS / "bn.html").write_text(render_page("bn"), encoding="utf-8")
     print(f"Built docs/ (VERSION={VERSION}, RELEASED={RELEASED}, PLAY_URL={PLAY_URL!r})")
